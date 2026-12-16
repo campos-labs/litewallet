@@ -6,7 +6,7 @@ O LiteWallet é um projeto da Campos Labs para registrar e acompanhar despesas p
 
 O repositório está em preparação para o desenvolvimento da v1.0. Já é possível instalar as dependências, verificar a integração entre SQLAlchemy e Psycopg e executar o lint e a verificação de formatação.
 
-A próxima entrega é **Identidade e Tenant**, com login pelo Google e criação de um espaço individual de dados por usuário. A API, os workers, as migrações e os serviços do Docker Compose ainda estão em desenvolvimento. O arquivo `main.py` está vazio.
+A próxima entrega é **Identidade e Tenant**, com login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose já configura o PostgreSQL para desenvolvimento local. A API, os workers e as migrações estão previstos para as próximas entregas. O arquivo `main.py` está vazio.
 
 ## Preparar o ambiente local
 
@@ -40,7 +40,41 @@ print(engine.dialect.driver, engine.dialect.is_async)
 PY
 ```
 
-O resultado esperado é `psycopg True`. A conexão com o banco e a execução de migrações serão verificadas quando o ambiente PostgreSQL e o Alembic estiverem configurados.
+O resultado esperado é `psycopg True`. Essa verificação confirma a seleção do driver. O Alembic está instalado e ainda precisa ser configurado para executar migrações.
+
+## PostgreSQL local com Docker Compose
+
+Para executar o banco, instale o Docker com o plugin Docker Compose e inicie o serviço Docker. O [compose.yml](compose.yml) usa PostgreSQL 17 e publica a porta apenas em `127.0.0.1`.
+
+Na raiz do repositório, crie o arquivo de configuração local. A opção `-n` preserva um `.env` existente.
+
+```bash
+cp -n .env.example .env
+```
+
+Edite o `.env` antes da primeira inicialização. Preencha `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` com valores locais. Se a porta 5432 já estiver ocupada, escolha outra em `POSTGRES_PORT`. Mantenha as credenciais no `.env`, que o Git ignora.
+
+Valide a configuração, inicie o banco e confira o estado do serviço.
+
+```bash
+docker compose config --quiet
+docker compose up -d --wait postgres
+docker compose ps postgres
+```
+
+O estado esperado é `healthy`. Se o serviço não ficar pronto, consulte os logs com `docker compose logs postgres`.
+
+Para testar uma consulta dentro do contêiner, execute o comando abaixo. O resultado deve mostrar o banco e o usuário configurados.
+
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT current_database(), current_user;"'
+```
+
+O comando a seguir encerra o ambiente e preserva os dados no volume `postgres_data`.
+
+```bash
+docker compose down
+```
 
 ## Desenvolvimento e testes
 
@@ -83,7 +117,7 @@ O LiteWallet seguirá um monólito modular com API e workers em processos separa
 - [RFC 005](https://github.com/campos-labs/project-hub/issues/39) e [ADR de arquitetura](https://github.com/campos-labs/project-hub/issues/135)
 - [Provas de conceito de áudio](https://github.com/campos-labs/project-hub/pull/76) e [de comprovantes](https://github.com/campos-labs/project-hub/pull/82)
 - [Avaliação do processamento assíncrono](https://github.com/campos-labs/project-hub/pull/86)
-- [Preparação do repositório dedicado](https://github.com/campos-labs/project-hub/issues/143)
+- [Preparação do repositório dedicado](https://github.com/campos-labs/litewallet/issues/1)
 - [Armazenamento e extração multimodal](https://github.com/campos-labs/project-hub/issues/138), [recuperação e idempotência](https://github.com/campos-labs/project-hub/issues/139), [isolamento entre tenants](https://github.com/campos-labs/project-hub/issues/140) e [retenção de mídias e logs](https://github.com/campos-labs/project-hub/issues/141)
 
 ## Licença
