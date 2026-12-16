@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+
+FROM python:3.14.11-slim-bookworm
+
+# Configurações do Python e do uv
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_DEV=1 \
+    UV_PYTHON_DOWNLOADS=never
+
+# Diretório de trabalho
+WORKDIR /app
+
+# Instala o uv utilizando a imagem oficial
+COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /uvx /bin/
+
+# Copia os arquivos de gerenciamento de dependências
+COPY pyproject.toml uv.lock .python-version ./
+
+# Instala as dependências em uma camada separada
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project
+
+# Copia o código-fonte da aplicação
+COPY . .
+
+# Instala o projeto e sincroniza as dependências
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-editable
+
+# Disponibiliza os executáveis do ambiente virtual
+ENV PATH="/app/.venv/bin:$PATH"
+
+# Cria um usuário sem privilégios administrativos
+RUN groupadd --gid 10001 appgroup \
+    && useradd \
+        --uid 10001 \
+        --gid appgroup \
+        --create-home \
+        --shell /usr/sbin/nologin \
+        appuser
+
+# Define o usuário de execução
+USER appuser
+
+# Porta prevista para a API FastAPI
+EXPOSE 8000
+
+# Ponto de entrada provisório do bootstrap
+CMD ["python", "main.py"]

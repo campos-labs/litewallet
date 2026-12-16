@@ -1,0 +1,48 @@
+[project]
+name = "litewallet"
+version = "0.1.0"
+description = "Plataforma inteligente de gestão financeira pessoal para organização, controle e acompanhamento de despesas."
+readme = "README.md"
+authors = [
+    { name = "Rogério Campos", email = "rogerio.campos07@gmail.com" },
+    { name = "Renato Campos", email = "renato.campos84@gmail.com" },]
+
+requires-python = ">=3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "psycopg[binary]>=3.3.10",
+    "sqlalchemy[asyncio]>=2.1.10",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.16.2",
+    "taskipy>=1.14.1",
+    "typos>=1.49.0",
+]
+
+[tool.ruff]
+line-length = 79
+extend-exclude = ['migrations']
+
+[tool.ruff.lint]
+preview = true
+select = ['I', 'F', 'E', 'W', 'PL', 'PT']
+
+[tool.ruff.format]
+preview = true
+quote-style = 'single'
+
+[tool.pytest.ini_options]
+pythonpath = "."
+addopts = '-p no:warnings'
+
+[tool.taskipy.tasks]
+lint = 'ruff check'
+pre_format = 'ruff check --fix'
+format = 'ruff format'
+pre_test = 'task lint'
+test = 'pytest -s -x --cov=litewallet -vv'
+post_test = 'coverage html'
