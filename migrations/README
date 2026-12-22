@@ -1,0 +1,5 @@
+Migrações do PostgreSQL gerenciadas pelo Alembic.
+
+Use os comandos do README.md a partir da raiz do repositório.
+As revisões oficiais ficam em versions/. A primeira revisão de schema
+será criada na issue #10.
