@@ -4,91 +4,177 @@ O LiteWallet é um projeto da Campos Labs para registrar e acompanhar despesas p
 
 ## Estado do projeto
 
-O repositório está em preparação para o desenvolvimento da v1.0. Já é possível instalar as dependências, verificar a integração entre SQLAlchemy e Psycopg e executar o lint e a verificação de formatação.
+A API FastAPI inicia com Uvicorn, carrega a configuração por ambiente e
+consulta o PostgreSQL 17 com SQLAlchemy assíncrono e Psycopg 3. O Alembic
+gerencia o schema. O histórico de revisões está vazio até a primeira
+modelagem, prevista na [issue #10](https://github.com/campos-labs/litewallet/issues/10).
 
-A próxima entrega é **Identidade e Tenant**, com login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose já configura o PostgreSQL para desenvolvimento local. A API, os workers e as migrações estão previstos para as próximas entregas. O arquivo `main.py` está vazio.
+`GET /health` é o endpoint técnico desta etapa. Identidade, autenticação,
+sessão e isolamento por tenant serão entregues nas próximas issues.
+
+| Caminho | Responsabilidade |
+| --- | --- |
+| `litewallet/main.py` | Factory ASGI, ciclo de vida e verificação de disponibilidade. |
+| `litewallet/dependencies.py` | Sessão assíncrona por unidade de trabalho via FastAPI. |
+| `litewallet/core/` | Configurações tipadas compartilhadas pela API e pelo Alembic. |
+| `litewallet/database/` | Base declarativa, engine, pool e fábrica de sessões. |
+| `migrations/` | Ambiente Alembic e diretório de revisões. |
+| `tests/` | Suítes unitária e de integração e Compose de testes. |
+
+O lifespan valida a conexão na inicialização e descarta a engine ao
+encerrar. A dependência HTTP libera a sessão. Cada caso de uso controla
+suas transações explicitamente.
 
 ## Preparar o ambiente local
 
-Instale o [uv](https://docs.astral.sh/uv/getting-started/installation/) e execute os comandos na raiz do repositório. O projeto exige Python 3.14 ou superior e usa a versão 3.14.11 definida em [.python-version](.python-version) para desenvolvimento.
+Instale [uv](https://docs.astral.sh/uv/getting-started/installation/), Docker
+e o plugin Docker Compose. O uv 0.14.0 usado na CI oferece o Python
+3.14.11 para download. Se já tiver esse Python no sistema, o uv pode
+usar a instalação existente. Execute os comandos na raiz do repositório.
 
 ```bash
 uv python install 3.14.11
+uv lock --check
 uv sync --locked
-```
-
-O `uv` cria o ambiente virtual em `.venv` e instala as dependências de aplicação e desenvolvimento conforme o [uv.lock](uv.lock). Os comandos abaixo usam esse ambiente automaticamente. Para estas verificações, basta ter as dependências instaladas.
-
-## Verificar a instalação
-
-```bash
-uv run python --version
-uv run alembic --version
-uv run python -c "import sqlalchemy, psycopg, greenlet; print(sqlalchemy.__version__, psycopg.__version__)"
-uv run task lint
-uv run ruff format --check
-```
-
-Para verificar se o SQLAlchemy seleciona o driver assíncrono do Psycopg, crie uma engine local. Essa verificação dispensa uma conexão com o PostgreSQL.
-
-```bash
-uv run python - <<'PY'
-from sqlalchemy.ext.asyncio import create_async_engine
-
-engine = create_async_engine('postgresql+psycopg://localhost/litewallet')
-print(engine.dialect.driver, engine.dialect.is_async)
-PY
-```
-
-O resultado esperado é `psycopg True`. Essa verificação confirma a seleção do driver. O Alembic está instalado e ainda precisa ser configurado para executar migrações.
-
-## PostgreSQL local com Docker Compose
-
-Para executar o banco, instale o Docker com o plugin Docker Compose e inicie o serviço Docker. O [compose.yml](compose.yml) usa PostgreSQL 17 e publica a porta apenas em `127.0.0.1`.
-
-Na raiz do repositório, crie o arquivo de configuração local. A opção `-n` preserva um `.env` existente.
-
-```bash
 cp -n .env.example .env
 ```
 
-Edite o `.env` antes da primeira inicialização. Preencha `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` com valores locais. Se a porta 5432 já estiver ocupada, escolha outra em `POSTGRES_PORT`. Mantenha as credenciais no `.env`, que o Git ignora.
+Preencha as três variáveis obrigatórias de banco com valores locais. O
+`.env` é opcional quando as variáveis já estão no ambiente. As variáveis
+do processo prevalecem sobre as do arquivo. Use aspas simples no
+`.env` para valores com `$` ou `#`. Para uma senha literal que contenha
+uma expressão como `${NOME}`, forneça a senha pelo ambiente do processo
+para evitar a expansão pelo leitor de dotenv.
 
-Valide a configuração, inicie o banco e confira o estado do serviço.
+| Variável | Padrão | Finalidade |
+| --- | --- | --- |
+| `APP_ENV` | `development` | Aceita também `test` e `production`. |
+| `APP_NAME` | `LiteWallet` | Título da aplicação. |
+| `DEBUG` | `false` | Modo de depuração do FastAPI para uso local. |
+| `LOG_LEVEL` | `INFO` | Nível dos logs da aplicação. Aceita `DEBUG`, `INFO`, `WARNING`, `ERROR` e `CRITICAL`. |
+| `POSTGRES_HOST` | `localhost` | Endereço do banco para execução local. |
+| `POSTGRES_PORT` | `5432` | Porta publicada do PostgreSQL para execução local. |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Obrigatórias | Banco e credenciais. |
+| `DATABASE_ECHO` | `false` | Logs do SQLAlchemy para diagnóstico local. |
+| `API_PORT` | `8000` | Porta HTTP publicada pelo Compose no loopback do host. |
+
+Mantenha credenciais fora do Git, dos logs e dos relatórios. Use sempre
+`docker compose config --quiet` para validar a configuração sem exibir
+os valores interpolados.
+
+## Executar a API com uv
 
 ```bash
 docker compose config --quiet
 docker compose up -d --wait postgres
-docker compose ps postgres
+uv run task migrate
+uv run task run
 ```
 
-O estado esperado é `healthy`. Se o serviço não ficar pronto, consulte os logs com `docker compose logs postgres`.
+Em outro terminal, execute `curl --fail http://127.0.0.1:8000/health`.
+A resposta esperada é HTTP 200 com `{"status":"ok"}`. Se o banco ficar
+indisponível após a inicialização, a API retorna HTTP 503 com
+`{"status":"unavailable"}`. O banco precisa estar acessível para a API
+iniciar. O endpoint confirma disponibilidade, e a CLI do Alembic
+confirma o estado do schema separadamente.
 
-Para testar uma consulta dentro do contêiner, execute o comando abaixo. O resultado deve mostrar o banco e o usuário configurados.
+Encerre a API com Ctrl+C e execute `docker compose down` para interromper
+os serviços preservando o volume local.
+
+## Executar a API com Docker Compose
 
 ```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT current_database(), current_user;"'
+docker compose config --quiet
+docker compose build api
+docker compose up -d --wait postgres
+docker compose run --rm api alembic upgrade head
+docker compose up -d --wait api
+curl --fail http://127.0.0.1:8000/health
 ```
 
-O comando a seguir encerra o ambiente e preserva os dados no volume `postgres_data`.
+A API usa `postgres:5432` dentro da rede Compose, independentemente da
+porta publicada no host. O container recebe as configurações por
+variáveis de ambiente. A imagem executa como `appuser`. O Alembic roda
+como operação explícita em um container temporário.
+
+### Limites do banco local
+
+O papel criado pela imagem oficial a partir de `POSTGRES_USER` tem
+privilégios administrativos. A configuração é exclusiva do ambiente
+local. O usuário Linux `appuser` é independente das permissões do banco.
+Separe os papéis de administração, migração, execução da API e execução
+dos workers antes da RLS ou de disponibilizar a aplicação em um ambiente
+compartilhado, o que ocorrer primeiro. Essa separação é uma dependência
+da [issue #13](https://github.com/campos-labs/litewallet/issues/13).
+
+## Gerenciar migrações
 
 ```bash
-docker compose down
+uv run alembic upgrade head
+uv run alembic current --check-heads
+uv run alembic check
 ```
 
-## Desenvolvimento e testes
+O primeiro upgrade prepara a tabela de controle em um banco vazio.
+Quando houver modelos, carregue-os no ambiente Alembic antes de gerar
+uma revisão com `uv run alembic revision --autogenerate -m "description"`.
+Revise as operações geradas e valide upgrade e downgrade em um banco
+descartável. Operações específicas do PostgreSQL podem exigir ajustes
+manuais. `uv run alembic downgrade -1` reverte uma revisão quando ela
+existe. Downgrades podem remover dados. Confira o destino antes de
+executá-los.
 
-As tarefas estão definidas no [pyproject.toml](pyproject.toml).
+## Testes e qualidade
 
-| Comando | Função |
-| --- | --- |
-| `uv run task lint` | Verifica o código com Ruff. |
-| `uv run ruff format --check` | Verifica a formatação sem alterar arquivos. |
-| `uv run task format` | Aplica as correções automáticas do Ruff e formata o código. |
-| `uv run pytest -q` | Executa os testes disponíveis. |
-| `uv run task test` | Executa o lint e os testes com cobertura do pacote `litewallet`. Após sucesso, gera o relatório em `htmlcov/index.html`. |
+```bash
+uv run pytest -m "not integration" -v
+uv run task lint
+uv run ruff format --check
+uv run typos
+```
 
-Por enquanto, `tests/` contém apenas `__init__.py`. O pytest retorna código 5 quando não encontra testes. A medição de cobertura depende da criação do pacote `litewallet` e dos primeiros testes.
+A suíte unitária roda sem banco. Para integração, suba o PostgreSQL
+descartável em um projeto Compose independente.
+
+```bash
+docker compose --env-file /dev/null -p litewallet-test -f tests/compose.yml up -d --wait
+uv run pytest -m integration -v
+uv run task test
+docker compose --env-file /dev/null -p litewallet-test -f tests/compose.yml down
+```
+
+O banco de testes usa a porta `5433`, credenciais sintéticas e armazenamento
+temporário. Em caso de conflito, exporte `LITEWALLET_TEST_PORT` com uma
+porta livre antes de iniciar o banco e executar o Pytest. A suíte cria um
+banco exclusivo por teste e remove apenas os bancos que criou. Os testes
+de migração incluem o ambiente oficial vazio e uma revisão temporária
+com upgrade e downgrade.
+
+`uv run task test` executa Ruff e a suíte completa com cobertura e grava
+o relatório em `htmlcov/index.html`. Use `uv run task format` para aplicar
+as correções do Ruff e formatar o código.
+
+O GitHub Actions roda em PRs para `main` e em pushes na `main`. A CI valida
+o lockfile, instala as dependências bloqueadas, verifica formatação e
+ortografia e executa a suíte completa uma vez. O relatório de cobertura
+fica disponível como artefato.
+
+## Validar um clone limpo
+
+1. Use uma cópia independente, instale as dependências bloqueadas e
+   prepare uma configuração local sintética a partir de `.env.example`.
+2. Se houver outro ambiente ativo, escolha um nome exclusivo com
+   `COMPOSE_PROJECT_NAME` e portas livres com `POSTGRES_PORT`, `API_PORT` e
+   `LITEWALLET_TEST_PORT`. A tarefa `run` aceita a porta via `UVICORN_PORT`.
+3. Valide o Compose, construa a imagem e inicialize o banco. Aplique as
+   migrações, verifique os heads, inicie a API e consulte `/health`.
+4. Repita o fluxo com uv e execute os testes e verificações de qualidade.
+5. Encerre somente os projetos Compose usados na validação.
+
+Se houver erro de conexão, confira `docker compose ps`, a porta e
+`docker compose logs postgres api`. Alterar o `.env` depois de o PostgreSQL
+inicializar o volume não muda as credenciais persistidas. Use as
+credenciais do volume ou prepare outro projeto com volume novo.
 
 ## Fluxo previsto para a v1.0
 
