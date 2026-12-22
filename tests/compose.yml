@@ -1,0 +1,18 @@
+name: litewallet-test
+services:
+  postgres-test:
+    image: postgres:17-bookworm
+    command: ["postgres", "-c", "litewallet.integration=discardable"]
+    environment:
+      POSTGRES_DB: litewallet_test
+      POSTGRES_USER: litewallet_test
+      POSTGRES_PASSWORD: 'synthetic$$%@#:/?&password'
+    ports:
+      - "127.0.0.1:${LITEWALLET_TEST_PORT:-5433}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 15
