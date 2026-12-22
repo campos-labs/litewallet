@@ -24,9 +24,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-install-project
 
 # Copia o código-fonte da aplicação
-COPY . .
+COPY README.md LICENSE alembic.ini ./
+COPY litewallet/ litewallet/
+COPY migrations/ migrations/
 
-# Instala o projeto e sincroniza as dependências
+# Confirma a sincronização do projeto virtual após copiar o código
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-editable
 
@@ -45,8 +47,7 @@ RUN groupadd --gid 10001 appgroup \
 # Define o usuário de execução
 USER appuser
 
-# Porta prevista para a API FastAPI
+# Porta da API FastAPI
 EXPOSE 8000
 
-# Ponto de entrada provisório do bootstrap
-CMD ["python", "main.py"]
+CMD ["uvicorn", "litewallet.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
