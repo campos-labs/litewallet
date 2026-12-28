@@ -49,4 +49,4 @@ USER appuser
 EXPOSE 8000
 
 # Ponto de entrada provisório do bootstrap
-CMD ["python", "main.py"]
+CMD ["python", "-m", "litewallet.main"]

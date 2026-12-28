@@ -6,7 +6,9 @@ O LiteWallet é um projeto da Campos Labs para registrar e acompanhar despesas p
 
 O repositório está em preparação para o desenvolvimento da v1.0. Já é possível instalar as dependências, verificar a integração entre SQLAlchemy e Psycopg e executar o lint e a verificação de formatação.
 
-A próxima entrega é **Identidade e Tenant**, com login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose já configura o PostgreSQL para desenvolvimento local. A API, os workers e as migrações estão previstos para as próximas entregas. O arquivo `main.py` está vazio.
+A próxima entrega é **Identidade e Tenant**, com login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose já configura o PostgreSQL para desenvolvimento local. A API, os workers e as migrações estão previstos para as próximas entregas.
+
+O pacote `litewallet` reúne a base do monólito modular. Os pacotes `api/`, `core/` e `db/` ficam no mesmo nível de `modules/`, que reunirá os domínios de negócio. O arquivo `litewallet/main.py` está vazio.
 
 ## Preparar o ambiente local
 
@@ -88,7 +90,7 @@ As tarefas estão definidas no [pyproject.toml](pyproject.toml).
 | `uv run pytest -q` | Executa os testes disponíveis. |
 | `uv run task test` | Executa o lint e os testes com cobertura do pacote `litewallet`. Após sucesso, gera o relatório em `htmlcov/index.html`. |
 
-Por enquanto, `tests/` contém apenas `__init__.py`. O pytest retorna código 5 quando não encontra testes. A medição de cobertura depende da criação do pacote `litewallet` e dos primeiros testes.
+Por enquanto, `tests/` contém apenas `__init__.py` e ainda não há testes funcionais. O pytest retorna código 5 quando não encontra testes. A medição de cobertura do pacote `litewallet` depende dos primeiros testes.
 
 ## Fluxo previsto para a v1.0
 
