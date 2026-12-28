@@ -4,11 +4,11 @@ O LiteWallet é um projeto da Campos Labs para registrar e acompanhar despesas p
 
 ## Estado do projeto
 
-O repositório está em preparação para o desenvolvimento da v1.0. Já é possível instalar as dependências, verificar a integração entre SQLAlchemy e Psycopg e executar o lint e a verificação de formatação.
+O repositório está em preparação para a v1.0. A aplicação FastAPI já roda localmente e em Docker, com monitoramento de liveness e readiness.
 
-A próxima entrega é **Identidade e Tenant**, com login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose já configura o PostgreSQL para desenvolvimento local. A API, os workers e as migrações estão previstos para as próximas entregas.
+A entrega **Identidade e Tenant** prevê login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose configura o PostgreSQL para desenvolvimento local. A aplicação FastAPI ainda não abre conexões com o PostgreSQL. Os endpoints de negócio, os workers e as migrações estão previstos para as próximas etapas.
 
-O pacote `litewallet` reúne a base do monólito modular. Os pacotes `api/`, `core/` e `db/` ficam no mesmo nível de `modules/`, que reunirá os domínios de negócio. O arquivo `litewallet/main.py` está vazio.
+O pacote `litewallet` reúne a base do monólito modular. `main.py` expõe `create_app(settings=None)` e `create_server_app()` e coordena o ciclo de vida da aplicação. `api/` reúne a composição dos routers, o monitoramento, o tratamento de exceções e o middleware ASGI. `core/` reúne configuração e logging. `db/` e `modules/` reservam espaço para a integração com o banco e os domínios de negócio.
 
 ## Preparar o ambiente local
 
@@ -20,6 +20,36 @@ uv sync --locked
 ```
 
 O `uv` cria o ambiente virtual em `.venv` e instala as dependências de aplicação e desenvolvimento conforme o [uv.lock](uv.lock). Os comandos abaixo usam esse ambiente automaticamente. Para estas verificações, basta ter as dependências instaladas.
+
+Em uma sandbox que compartilha o repositório com o host, use um ambiente temporário próprio fora da árvore de trabalho. Defina `UV_PROJECT_ENVIRONMENT` com o caminho absoluto antes da sincronização e use os binários desse ambiente nas verificações.
+
+## Executar a API localmente
+
+Preencha `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` no ambiente do processo ou no arquivo local opcional, usando [`.env.example`](.env.example) como referência. A tarefa do Taskipy define `APP_ENV=development` no processo.
+
+```bash
+uv run --no-env-file task dev
+```
+
+A opção `--no-env-file` deixa a leitura do `.env` a cargo da aplicação. A execução dispensa ativação manual da `.venv`. O Uvicorn carrega a Application Factory em `127.0.0.1:8000`, exige o lifespan e recarrega alterações no código em desenvolvimento. Use `Ctrl+C` para iniciar o encerramento. O servidor concede até 15 segundos para drenar as conexões e tarefas antes de cancelar o trabalho pendente.
+
+## Monitoramento e documentação HTTP
+
+Os futuros endpoints de negócio usam o namespace `/api/v1`. As rotas de infraestrutura ficam na raiz.
+
+| Endpoint | HTTP | Resposta |
+| --- | --- | --- |
+| `GET /health/live` | 200 | `{"status":"alive"}` |
+| `GET /health/ready` | 200 | `{"status":"ready"}` |
+| `GET /health/ready` | 503 | `{"status":"not_ready"}` |
+
+As sondagens incluem `Cache-Control: no-store`. A prontidão acompanha o lifespan da aplicação e independe da disponibilidade do PostgreSQL nesta etapa. As respostas HTTP da aplicação incluem um único `X-Request-ID`, um UUIDv4 gerado no servidor para cada requisição. As respostas HTTP de falha usam os campos `code` e `detail` com mensagens públicas fixas. A indisponibilidade da sondagem usa o contrato específico da tabela.
+
+| Ambiente | Swagger UI (`/docs`) | ReDoc (`/redoc`) | OpenAPI (`/openapi.json`) |
+| --- | --- | --- | --- |
+| `development` | Sim | Sim | Sim |
+| `test` | — | — | Sim |
+| `production` | — | — | — |
 
 ## Verificar a instalação
 
@@ -73,6 +103,26 @@ Ao ler o `.env`, a aplicação preserva `$` e expressões como `${VAR}` sem inte
 
 `configure_logging(settings)` inicializa o Loguru explicitamente. Desenvolvimento usa texto em `stderr` com cor quando o terminal oferece suporte. Testes podem fornecer um fluxo de captura sem cor. Produção escreve uma linha JSON por evento em `stdout`, com campos permitidos pela aplicação. Os formatos usam mensagens fixas do catálogo de eventos e descartam mensagens livres, exceções brutas e dados adicionais fora do contrato.
 
+Ao concluir o processamento de uma requisição, o middleware registra o identificador, o método, o template da rota quando identificado, o status enviado e a duração. Sondagens bem-sucedidas são omitidas. Falhas, inclusive respostas 503 de prontidão, são registradas. O access log padrão fica desabilitado.
+
+Execute o Uvicorn em um processo dedicado. Ao carregar `uvicorn-log.json`, a CLI pode fechar um `FileHandler` de terceiros instalado antes da inicialização. O servidor usa um canal próprio com rótulos fixos e uma mensagem de contingência para falhas de escrita ou formatação.
+
+Se o prazo de 15 segundos para concluir as requisições em andamento se esgotar, procure `server.drain_timeout` nos logs do servidor. Se o processo terminar antes de o middleware concluir a execução, o evento final de uma requisição interrompida pode faltar.
+
+## Executar a API com Docker
+
+O exemplo usa configuração fictícia em runtime. O mapeamento de porta fica restrito ao loopback do host.
+
+```bash
+docker build -t litewallet:local .
+docker run --rm --name litewallet-api -p 127.0.0.1:8000:8000 \
+  -e APP_ENV=production -e POSTGRES_HOST=db.invalid -e POSTGRES_PORT=5432 \
+  -e POSTGRES_DB=probe_db -e POSTGRES_USER=probe_user \
+  -e POSTGRES_PASSWORD=FictitiousProbeOnly litewallet:local
+```
+
+O contêiner usa um worker, executado por um usuário sem privilégios. Consulte `http://127.0.0.1:8000/health/ready` e encerre com `docker stop --time 20 litewallet-api` em outro terminal. Esse prazo permite a janela de drenagem de 15 segundos do Uvicorn e o encerramento do lifespan.
+
 ## PostgreSQL local com Docker Compose
 
 Para executar o banco, instale o Docker com o plugin Docker Compose e inicie o serviço Docker. O [compose.yml](compose.yml) usa PostgreSQL 17 e publica a porta apenas em `127.0.0.1`.
@@ -115,6 +165,7 @@ As tarefas estão definidas no [pyproject.toml](pyproject.toml).
 
 | Comando | Função |
 | --- | --- |
+| `uv run --no-env-file task dev` | Inicia a API local com recarga automática. |
 | `uv run task lint` | Verifica o código com Ruff. |
 | `uv run ruff format --check` | Verifica a formatação sem alterar arquivos. |
 | `uv run task format` | Aplica as correções automáticas do Ruff e formata o código. |
@@ -126,8 +177,8 @@ Por enquanto, `tests/` contém apenas `__init__.py` e ainda não há testes func
 ## Fluxo previsto para a v1.0
 
 1. **Entrar com Google.** No primeiro acesso, o LiteWallet cria o usuário e seu tenant individual. Nos acessos seguintes, a mesma identidade recupera o mesmo espaço de dados.
-2. **Enviar a mídia.** A API emite uma autorização temporária para envio direto ao armazenamento privado. O cliente confirma o upload em `POST /media/{media_id}/complete`.
-3. **Acompanhar a execução.** A API verifica a mídia e retorna um `workflow_id`. O cliente consulta `GET /workflows/{workflow_id}`. Confirmações repetidas da mesma mídia retornam a mesma execução.
+2. **Enviar a mídia.** A API emite uma autorização temporária para envio direto ao armazenamento privado. O cliente confirma o upload em `POST /api/v1/media/{media_id}/complete`.
+3. **Acompanhar a execução.** A API verifica a mídia e retorna um `workflow_id`. O cliente consulta `GET /api/v1/workflows/{workflow_id}`. Confirmações repetidas da mesma mídia retornam a mesma execução.
 4. **Registrar a despesa.** O agente extrai os dados e a aplicação valida o resultado. Uma despesa válida pode ser registrada automaticamente. Possíveis duplicidades podem exigir uma decisão pela API. Uma execução também pode terminar sem gerar despesa.
 5. **Consultar e exportar.** O usuário poderá consultar despesas e itens, exportar dados em CSV e receber relatórios por e-mail. O backend calcula os totais a partir das despesas registradas.
 

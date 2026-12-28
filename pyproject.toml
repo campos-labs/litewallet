@@ -49,6 +49,7 @@ pythonpath = "."
 addopts = '-p no:warnings'
 
 [tool.taskipy.tasks]
+dev = 'APP_ENV=development uvicorn litewallet.main:create_server_app --factory --lifespan on --host 127.0.0.1 --port 8000 --reload --reload-dir litewallet --no-access-log --no-proxy-headers --no-server-header --log-config uvicorn-log.json --timeout-graceful-shutdown 15'
 lint = 'ruff check'
 pre_format = 'ruff check --fix'
 format = 'ruff format'

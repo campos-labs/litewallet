@@ -13,7 +13,7 @@ A solução será multiusuário, com isolamento de dados por tenant, garantindo 
 - A aplicação será disponibilizada por meio de uma API HTTP.
 - A arquitetura será orientada a workflows, utilizando LangChain e o objeto `create_agent` para criação e execução dos agentes.
 - FastAPI será responsável pela interface HTTP, autenticação, autorização e gerenciamento das solicitações.
-- O processamento será assíncrono, utilizando Celery e RabbitMQ. `POST /media/{media_id}/complete` será o único ponto de entrada para iniciar o processamento na v1.0.
+- O processamento será assíncrono, utilizando Celery e RabbitMQ. `POST /api/v1/media/{media_id}/complete` será o único ponto de entrada para iniciar o processamento na v1.0.
 - Cada usuário possuirá seu próprio tenant.
 - O banco PostgreSQL será compartilhado, com isolamento lógico por `tenant_id` e PostgreSQL Row-Level Security (RLS).
 - O ambiente de hospedagem será escolhido durante a implementação, conforme as necessidades operacionais do LiteWallet. As opções incluem execução local, infraestrutura própria ou um provedor de nuvem.
@@ -46,7 +46,7 @@ Fora do escopo inicial:
 - Integração com Open Finance.
 - Aplicação frontend.
 - Gestão de múltiplos usuários dentro de um mesmo tenant.
-- Início de processamento por uma rota separada (`POST /workflows`).
+- Início de processamento por uma rota separada (`POST /api/v1/workflows`).
 
 ## 👥 Usuários e Papéis
 
@@ -140,19 +140,25 @@ O Object Storage utilizará uma estrutura lógica de identificação dos objetos
 
 ## 📡 Contratos de API e Workers
 
-Contratos iniciais da v1.0:
+A Application Factory monta os routers em `litewallet/api/router.py`. Os módulos de negócio declaram caminhos a partir de seu domínio e delegam casos de uso aos services. O ponto de composição aplica `/api/v1` uma vez. A infraestrutura HTTP compartilhada cuida de roteamento, validação, respostas de falha e logs de requisições.
+
+`GET /health/live` devolve `200` com `{"status":"alive"}`. `GET /health/ready` devolve `200` com `{"status":"ready"}` durante o funcionamento ou `503` com `{"status":"not_ready"}` fora desse estado. Ambas as rotas usam `Cache-Control: no-store` e ficam na raiz, assim como `/docs`, `/redoc` e `/openapi.json` quando habilitados pelo ambiente.
+
+As respostas da aplicação têm `X-Request-ID` gerado pelo servidor. As respostas HTTP de falha usam `{"code":"...","detail":"..."}` com mensagens públicas fixas. Os códigos iniciais são `not_found` (404), `method_not_allowed` (405), `validation_error` (422), `internal_server_error` (500) e `http_error` para os demais status com corpo. A prontidão mantém seu contrato de monitoramento. Cabeçalhos públicos de protocolo, como `Allow`, `WWW-Authenticate` e `Retry-After`, são mantidos nos status aplicáveis.
+
+Contratos iniciais de negócio da v1.0.
 
 | Método | Endpoint | Responsabilidade |
 | --- | --- | --- |
-| POST | `/auth/register` | Cadastro |
-| POST | `/auth/login` | Autenticação |
-| POST | `/media/upload-url` | Solicitar autorização de upload |
-| POST | `/media/{media_id}/complete` | Confirmar upload e aceitar o processamento assíncrono |
-| GET | `/media/{media_id}` | Consultar mídia |
-| GET | `/workflows/{workflow_id}` | Consultar estado e resultado da execução |
-| GET | `/expenses` | Consultar despesas |
-| GET | `/expenses/{expense_id}` | Consultar despesa |
-| GET | `/reports/summary` | Consultar resumo financeiro |
+| POST | `/api/v1/auth/register` | Cadastro |
+| POST | `/api/v1/auth/login` | Autenticação |
+| POST | `/api/v1/media/upload-url` | Solicitar autorização de upload |
+| POST | `/api/v1/media/{media_id}/complete` | Confirmar upload e aceitar o processamento assíncrono |
+| GET | `/api/v1/media/{media_id}` | Consultar mídia |
+| GET | `/api/v1/workflows/{workflow_id}` | Consultar estado e resultado da execução |
+| GET | `/api/v1/expenses` | Consultar despesas |
+| GET | `/api/v1/expenses/{expense_id}` | Consultar despesa |
+| GET | `/api/v1/reports/summary` | Consultar resumo financeiro |
 
 O fluxo de upload deverá seguir estas etapas:
 
@@ -161,15 +167,15 @@ O fluxo de upload deverá seguir estas etapas:
 3. API cria o registro de mídia e solicita ao Object Storage uma autorização temporária de upload.
 4. API entrega a autorização ao cliente.
 5. Cliente envia o arquivo diretamente ao Object Storage.
-6. Cliente confirma a conclusão do upload com `POST /media/{media_id}/complete`.
+6. Cliente confirma a conclusão do upload com `POST /api/v1/media/{media_id}/complete`.
 7. API verifica se a mídia pertence ao tenant autorizado e valida a existência e a integridade básica do objeto. Uma mídia inválida não gera execução.
-8. Após a verificação, a API registra o `WorkflowExecution` e a intenção de publicá-lo no RabbitMQ na mesma transação do PostgreSQL. Após o commit, a API responde à primeira confirmação com `202 Accepted`, o `workflow_id` e a rota `GET /workflows/{workflow_id}` para acompanhar o estado.
+8. Após a verificação, a API registra o `WorkflowExecution` e a intenção de publicá-lo no RabbitMQ na mesma transação do PostgreSQL. Após o commit, a API responde à primeira confirmação com `202 Accepted`, o `workflow_id` e a rota `GET /api/v1/workflows/{workflow_id}` para acompanhar o estado.
 9. A partir do commit, o publicador busca a intenção pendente e a envia ao RabbitMQ, independentemente de o cliente receber a resposta. A intenção permanece pendente se a publicação falhar, ficar sem confirmação ou for devolvida por falta de roteamento.
 10. Um worker Celery executa o processamento usando o agente LangChain. O agente interpreta a mídia e retorna informações estruturadas.
 11. A aplicação valida a saída e aplica as regras de negócio. Persiste a despesa quando cabível e registra o resultado da execução, inclusive quando nenhuma despesa é criada.
-12. O cliente consulta o estado e o resultado em `GET /workflows/{workflow_id}`. Quando houver uma despesa, os endpoints de consulta e relatórios a disponibilizam no contexto do tenant autorizado.
+12. O cliente consulta o estado e o resultado em `GET /api/v1/workflows/{workflow_id}`. Quando houver uma despesa, os endpoints de consulta e relatórios a disponibilizam no contexto do tenant autorizado.
 
-Chamadas repetidas ou concorrentes a `/complete` para a mesma mídia do mesmo tenant retornam o mesmo `workflow_id` sem criar outra execução. O worker preserva o contexto do tenant durante todo o processamento, inclusive no acesso à mídia privada. O agente interpreta a mídia e produz a saída estruturada. A aplicação define o contexto autorizado e aplica as regras de persistência.
+Chamadas repetidas ou concorrentes a `POST /api/v1/media/{media_id}/complete` para a mesma mídia do mesmo tenant retornam o mesmo `workflow_id` sem criar outra execução. O worker preserva o contexto do tenant durante todo o processamento, inclusive no acesso à mídia privada. O agente interpreta a mídia e produz a saída estruturada. A aplicação define o contexto autorizado e aplica as regras de persistência.
 
 ## 🛡️ Segurança e Restrições
 
@@ -217,12 +223,18 @@ Para validar RLS, exercer as operações no PostgreSQL sob cada papel real, com 
 
 | Cenário de publicação | Resultado esperado |
 | --- | --- |
-| A API cai após o commit e antes de entregar o `202 Accepted`. | O publicador retoma a intenção persistida. Se o cliente repetir `/complete`, recebe o mesmo `workflow_id`. |
+| A API cai após o commit e antes de entregar o `202 Accepted`. | O publicador retoma a intenção persistida. Se o cliente repetir `POST /api/v1/media/{media_id}/complete`, recebe o mesmo `workflow_id`. |
 | O RabbitMQ está indisponível. | A intenção permanece pendente e o publicador volta a tentar, sem exigir outra chamada do cliente. A conclusão só é registrada após a confirmação do RabbitMQ. |
 | O RabbitMQ recebe a mensagem, mas a confirmação se perde. | O publicador pode reenviar o mesmo `workflow_id`. O worker trata a entrega duplicada sem gravar outra despesa. |
 | O RabbitMQ devolve a publicação por falta de roteamento. | O publicador mantém a intenção pendente, mesmo que receba uma confirmação positiva do broker para a tentativa devolvida. |
 
 ### Observabilidade
+
+Os logs operacionais ajudam a diagnosticar falhas. A auditoria financeira terá registros próprios e não dependerá da entrega dos eventos HTTP.
+
+O Uvicorn roda em processo dedicado. A configuração de logging da CLI usa `dictConfig` e pode fechar um `FileHandler` instalado antes do início do servidor. A Application Factory e o lifespan devem preservar os handlers de terceiros.
+
+Se a janela de drenagem de 15 segundos se esgotar, o Uvicorn sinaliza `server.drain_timeout` e solicita o cancelamento das tarefas pendentes. O middleware registra o cancelamento quando consegue finalizar a requisição. Se o processo terminar antes, o evento individual pode faltar.
 
 - Logs estruturados.
 - Identificação de requisições e execuções.
@@ -240,7 +252,7 @@ Para validar RLS, exercer as operações no PostgreSQL sob cada papel real, com 
 - Provider de LLM configurável.
 - Object Storage integrado.
 - Isolamento multi-tenant validado.
-- Upload direto para Object Storage funcional, com `/complete` como único disparo do processamento e consulta da execução pela API.
+- Upload direto para Object Storage funcional, com `POST /api/v1/media/{media_id}/complete` como único disparo do processamento e consulta da execução pela API.
 - Testes automatizados aprovados.
 - Documentação técnica atualizada.
 - Ambiente de desenvolvimento e testes reproduzível com Docker Compose.

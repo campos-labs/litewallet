@@ -8,6 +8,7 @@ import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC
+from http import HTTPMethod, HTTPStatus
 from threading import Lock
 from typing import TYPE_CHECKING
 
@@ -27,11 +28,17 @@ _EVENT_LABELS = {
     'configuration.invalid': 'Invalid configuration',
     'application.started': 'Application started',
     'application.stopped': 'Application stopped',
+    'application.startup_failed': 'Application startup failed',
+    'application.shutdown_failed': 'Application shutdown failed',
+    'http.request.completed': 'HTTP request completed',
+    'http.request.failed': 'HTTP request failed',
     'database.unavailable': 'Database unavailable',
     'workflow.started': 'Workflow started',
     'workflow.completed': 'Workflow completed',
 }
 _ERROR_CODES = {
+    'cancelled',
+    'client_disconnected',
     'invalid_configuration',
     'internal_error',
     'timeout',
@@ -48,6 +55,8 @@ _LEVEL_COLORS = {
 }
 _MODULE_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_.]{0,127}')
 _CONTEXT_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+_ROUTE_TEMPLATE = re.compile(r'/[A-Za-z0-9_./{}:-]{0,255}')
+_HTTP_STATUS_LIMIT = 600
 _MAX_JSON_INTEGER = 2**53 - 1
 _WRITE_FAILURE = 'LiteWallet could not write an operational log event.\n'
 
@@ -88,6 +97,21 @@ def _event_fields(
         if type(identifier) is str and _CONTEXT_ID.fullmatch(identifier):
             fields[name] = identifier
 
+    method = extra.get('method')
+    if type(method) is str and method in HTTPMethod:
+        fields['method'] = method
+
+    route = extra.get('route')
+    if type(route) is str and _ROUTE_TEMPLATE.fullmatch(route):
+        fields['route'] = route
+
+    status_code = extra.get('status_code')
+    if (
+        type(status_code) is int
+        and HTTPStatus.CONTINUE <= status_code < _HTTP_STATUS_LIMIT
+    ):
+        fields['status_code'] = status_code
+
     return fields
 
 
@@ -104,7 +128,15 @@ def _text_line(fields: dict[str, str | int | float], *, color: bool) -> str:
         event,
         _EVENT_LABELS[event],
     ]
-    for name in ('duration_ms', 'error_code', 'request_id', 'workflow_id'):
+    for name in (
+        'method',
+        'route',
+        'status_code',
+        'duration_ms',
+        'error_code',
+        'request_id',
+        'workflow_id',
+    ):
         if name in fields:
             parts.append(f'{name}={fields[name]}')
     return ' | '.join(parts)
@@ -112,14 +144,14 @@ def _text_line(fields: dict[str, str | int | float], *, color: bool) -> str:
 
 def _supports_color(stream: TextIO | None) -> bool:
     if stream is not None:
-        with suppress(OSError, ValueError):
+        with suppress(Exception):
             return stream.isatty()
     return False
 
 
 def _report_write_failure() -> None:
     if sys.stderr is not None:
-        with suppress(OSError, TypeError, ValueError):
+        with suppress(Exception):
             sys.stderr.write(_WRITE_FAILURE)
             sys.stderr.flush()
 
@@ -144,7 +176,7 @@ class _OperationalSink:
                 raise OSError('Logging stream is unavailable')
             self.stream.write(self._line(message) + '\n')
             self.stream.flush()
-        except OSError, TypeError, ValueError:
+        except Exception:
             _report_write_failure()
 
 
