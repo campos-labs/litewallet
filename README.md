@@ -44,6 +44,35 @@ PY
 
 O resultado esperado é `psycopg True`. Essa verificação confirma a seleção do driver. O Alembic está instalado e ainda precisa ser configurado para executar migrações.
 
+## Configurações e logs
+
+Defina `APP_ENV` no ambiente do processo antes de chamar `get_settings()`. Em desenvolvimento, use a raiz do projeto como diretório de execução.
+
+```bash
+export APP_ENV=development
+```
+
+O perfil `development` permite um arquivo `.env` opcional em UTF-8 no diretório de execução. Os perfis `test` e `production` carregam as configurações do processo. Um `APP_ENV` no arquivo local não seleciona o perfil. Para os demais campos, a precedência é valores passados explicitamente a `Settings`, variáveis do processo, arquivo local quando autorizado e valores padrão. Uma variável vazia no processo é validada como fornecida. Reinicie o processo para aplicar mudanças após o primeiro carregamento, pois `get_settings()` reutiliza a instância em cache.
+
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `APP_ENV` | — | Obrigatória no processo. Aceita `development`, `test` ou `production`. |
+| `APP_NAME` | `LiteWallet` | Nome do serviço. Opcional, com tamanho entre 1 e 64. |
+| `DEBUG` | `false` | Opcional. A configuração rejeita `true` em produção. |
+| `LOG_LEVEL` | `INFO` | Opcional. Aceita `DEBUG`, `INFO`, `WARNING`, `ERROR` e `CRITICAL`. Em produção, o mínimo é `INFO`. |
+| `POSTGRES_HOST` | `localhost` em desenvolvimento | Host ou IP sem porta. Obrigatório em teste e produção. |
+| `POSTGRES_PORT` | `5432` em desenvolvimento | Porta de 1 a 65535. Obrigatória em teste e produção. |
+| `POSTGRES_DB` | — | Nome obrigatório da base. Produção rejeita os valores de exemplo. |
+| `POSTGRES_USER` | — | Papel obrigatório do banco. Produção rejeita os valores de exemplo e do Bootstrap. |
+| `POSTGRES_PASSWORD` | — | Senha obrigatória. Preencha localmente antes do uso. |
+| `DATABASE_ECHO` | `false` | Opção de diagnóstico reservada para a integração SQLAlchemy. A configuração rejeita `true` em produção. |
+
+Use credenciais fictícias em validações e credenciais próprias de cada processo em produção. Envie a senha ao ambiente do processo em Docker e CI e mantenha os segredos locais no `.env` ignorado pelo Git. Evite registrar o objeto de configuração ou a mensagem original de uma falha de carregamento.
+
+Ao ler o `.env`, a aplicação preserva `$` e expressões como `${VAR}` sem interpolação. Em arquivos compartilhados com o Docker Compose, use aspas simples, como em `POSTGRES_PASSWORD='FakeProbe${UNSET}End'`. As aspas externas delimitam o valor e preservam espaços nas extremidades. O Compose pode expandir expressões em valores sem aspas ou com aspas duplas. Aspas dentro da senha seguem a sintaxe de escape do arquivo. Uma barra invertida dupla entre aspas simples pode produzir valores diferentes nos dois leitores. Para senhas com escapes ambíguos, injete o valor literal no ambiente do processo, que tem precedência sobre o arquivo.
+
+`configure_logging(settings)` inicializa o Loguru explicitamente. Desenvolvimento usa texto em `stderr` com cor quando o terminal oferece suporte. Testes podem fornecer um fluxo de captura sem cor. Produção escreve uma linha JSON por evento em `stdout`, com campos permitidos pela aplicação. Os formatos usam mensagens fixas do catálogo de eventos e descartam mensagens livres, exceções brutas e dados adicionais fora do contrato.
+
 ## PostgreSQL local com Docker Compose
 
 Para executar o banco, instale o Docker com o plugin Docker Compose e inicie o serviço Docker. O [compose.yml](compose.yml) usa PostgreSQL 17 e publica a porta apenas em `127.0.0.1`.
@@ -55,6 +84,8 @@ cp -n .env.example .env
 ```
 
 Edite o `.env` antes da primeira inicialização. Preencha `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` com valores locais. Se a porta 5432 já estiver ocupada, escolha outra em `POSTGRES_PORT`. Mantenha as credenciais no `.env`, que o Git ignora.
+
+`POSTGRES_PORT` define a porta publicada no host. O banco continua ouvindo na porta `5432` dentro do contêiner. No host, use `localhost` e a porta publicada. Um futuro serviço na mesma rede do Compose usará `postgres:5432`. O Compose pode ler o `.env` para preencher a configuração do banco mesmo sem um perfil selecionado para a aplicação.
 
 Valide a configuração, inicie o banco e confira o estado do serviço.
 
