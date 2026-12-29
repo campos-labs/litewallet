@@ -6,7 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from litewallet.core.config import Settings
 
 
-def create_engine(settings: Settings) -> AsyncEngine:
+def postgresql_connection_settings(
+    settings: Settings, *, application_name: str
+) -> tuple[URL, dict[str, str | int]]:
     url = URL.create(
         'postgresql+psycopg',
         username=settings.postgres_user,
@@ -16,7 +18,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
         database=settings.postgres_db,
     )
     connect_args = {
-        'application_name': 'litewallet-api',
+        'application_name': application_name,
         'connect_timeout': 2,
         'sslmode': settings.database_sslmode,
     }
@@ -26,6 +28,13 @@ def create_engine(settings: Settings) -> AsyncEngine:
             gssencmode='disable',
         )
 
+    return url, connect_args
+
+
+def create_engine(settings: Settings) -> AsyncEngine:
+    url, connect_args = postgresql_connection_settings(
+        settings, application_name='litewallet-api'
+    )
     return create_async_engine(
         url,
         connect_args=connect_args,

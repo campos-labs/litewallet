@@ -7,7 +7,7 @@ from functools import cache
 from ipaddress import ip_address
 from os import environ
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 from unicodedata import category
 
 from dotenv import dotenv_values
@@ -64,6 +64,7 @@ _FIELD_REASONS = {
     'invalid_text': 'must contain visible text without control characters',
     'invalid_host': 'must be a hostname, service name, or IP without a port',
     'invalid_identifier': 'must be nonempty without edge spaces or controls',
+    'invalid_migrator_role': 'must be litewallet_migrator',
     'blank_password': 'must not be blank',
     'invalid_password': 'must not contain NUL or line breaks',
     'example_password': 'must not use the example password',
@@ -104,7 +105,12 @@ def _is_hostname(value: str) -> bool:
 class _LiteralDotenvSource(InitSettingsSource):
     """Read dotenv values as an alias-aware mapping without interpolation."""
 
-    def __init__(self, settings_cls: type[BaseSettings], path: Path) -> None:
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        path: Path,
+        excluded: frozenset[str],
+    ) -> None:
         values = dotenv_values(
             Path(path).expanduser(),
             encoding=settings_cls.model_config.get('env_file_encoding'),
@@ -115,13 +121,15 @@ class _LiteralDotenvSource(InitSettingsSource):
             init_kwargs={
                 key: value
                 for key, value in values.items()
-                if value is not None
+                if value is not None and key not in excluded
             },
         )
 
 
 class Settings(BaseSettings):
     """Immutable settings with uppercase aliases and opt-in local dotenv."""
+
+    _dotenv_excluded: ClassVar[frozenset[str]] = frozenset()
 
     model_config = SettingsConfigDict(
         case_sensitive=True,
@@ -189,7 +197,7 @@ class Settings(BaseSettings):
         return (
             init_settings,
             env_settings,
-            _LiteralDotenvSource(settings_cls, path),
+            _LiteralDotenvSource(settings_cls, path, cls._dotenv_excluded),
             file_secret_settings,
         )
 
@@ -308,9 +316,32 @@ class Settings(BaseSettings):
         raise _invalid('invalid_sslrootcert')
 
 
-def _validation_details(error: ValidationError) -> str:
+class MigrationSettings(Settings):
+    """Use the common database settings with an independent process login."""
+
+    _dotenv_excluded: ClassVar[frozenset[str]] = frozenset({
+        'POSTGRES_MIGRATOR_USER',
+        'POSTGRES_MIGRATOR_PASSWORD',
+    })
+
+    postgres_user: str = Field(validation_alias='POSTGRES_MIGRATOR_USER')
+    postgres_password: SecretStr = Field(
+        validation_alias='POSTGRES_MIGRATOR_PASSWORD', repr=False
+    )
+
+    @field_validator('postgres_user')
+    @classmethod
+    def _validate_migrator_role(cls, value: str) -> str:
+        if value != 'litewallet_migrator':
+            raise _invalid('invalid_migrator_role')
+        return value
+
+
+def _validation_details(
+    error: ValidationError, settings_cls: type[Settings]
+) -> str:
     aliases = {
-        field.validation_alias for field in Settings.model_fields.values()
+        field.validation_alias for field in settings_cls.model_fields.values()
     }
     details = []
     for issue in error.errors(
@@ -325,9 +356,9 @@ def _validation_details(error: ValidationError) -> str:
     return '; '.join(details)
 
 
-@cache
-def get_settings() -> Settings:
-    """Load and cache settings for the selected process profile."""
+def _load_settings[SettingsType: Settings](
+    settings_cls: type[SettingsType],
+) -> SettingsType:
     environment = environ.get('APP_ENV')
     if environment is None:
         raise ConfigurationError('APP_ENV: is required in the process')
@@ -342,10 +373,23 @@ def get_settings() -> Settings:
             if environment == AppEnvironment.DEVELOPMENT
             else None
         )
-        return Settings(APP_ENV=AppEnvironment(environment), _env_file=dotenv)
+        return settings_cls(
+            APP_ENV=AppEnvironment(environment), _env_file=dotenv
+        )
     except ValidationError as error:
-        message = _validation_details(error)
+        message = _validation_details(error, settings_cls)
     except OSError, SettingsError, UnicodeError:
         message = 'Settings sources could not be read'
 
     raise ConfigurationError(message)
+
+
+@cache
+def get_settings() -> Settings:
+    """Load and cache the API settings."""
+    return _load_settings(Settings)
+
+
+def get_migration_settings() -> MigrationSettings:
+    """Load the migrator settings when Alembic runs online."""
+    return _load_settings(MigrationSettings)

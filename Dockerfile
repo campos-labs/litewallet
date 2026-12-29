@@ -25,7 +25,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 # Copia o código da aplicação e a configuração do servidor
 COPY litewallet/ ./litewallet/
-COPY README.md uvicorn-log.json ./
+COPY migrations/ ./migrations/
+COPY README.md uvicorn-log.json alembic.ini ./
 
 # Confere as dependências do projeto virtual
 RUN --mount=type=cache,target=/root/.cache/uv \

@@ -34,6 +34,9 @@ _EVENT_LABELS = {
     'http.request.failed': 'HTTP request failed',
     'database.unavailable': 'Database unavailable',
     'database.recovered': 'Database recovered',
+    'migration.started': 'Alembic operation started',
+    'migration.completed': 'Alembic operation completed',
+    'migration.failed': 'Alembic operation failed',
     'workflow.started': 'Workflow started',
     'workflow.completed': 'Workflow completed',
 }

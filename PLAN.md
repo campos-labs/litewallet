@@ -1,9 +1,9 @@
 # LiteWallet v1.0 — Retomada
 
-**3.1 · Etapa 5/8 · Alembic** — `feat/3-identidade-e-tenant`
-A Etapa 4 foi implementada e validada. A Etapa 5 está pendente de planejamento.
+**3.1 · Etapa 6/8 · Fixtures e integração API/banco** — `feat/3-identidade-e-tenant`
+A Etapa 5 foi implementada e validada. A Etapa 6 está pendente de planejamento.
 
-- [ ] Planejar a Etapa 5 antes de editar.
+- [ ] Planejar a Etapa 6 antes de editar.
 
 ## 3.1 — Etapas da base modular
 
@@ -11,7 +11,7 @@ A Etapa 4 foi implementada e validada. A Etapa 5 está pendente de planejamento.
 - [x] 2. Configuração por ambiente e logs · `2832dd2`
 - [x] 3. FastAPI e rotas de saúde · `3133ec2`
 - [x] 4. PostgreSQL assíncrono
-- [ ] 5. Alembic, metadados, papel de migração e `upgrade head`
+- [x] 5. Alembic, metadados, papel de migração e `upgrade head`
 - [ ] 6. Fixtures isoladas e teste de integração API/banco
 - [ ] 7. GitHub Actions e check obrigatório após validação
 - [ ] 8. README e reprodução em clone limpo
@@ -32,6 +32,24 @@ Ao avançar, preserve as decisões aprovadas na seção da atividade. Marque 3.1
 6. Produção exige `DATABASE_SSLMODE=verify-full` e CA em `DATABASE_SSLROOTCERT`. Manter `DATABASE_ECHO` reservado. API sem eco SQL ou do pool. Ocultar parâmetros e segredos.
 7. `/health/ready` usa uma sondagem compartilhada com `SELECT 1` no pool da API. Responder em até 3 s e acompanhar a limpeza.
 8. Compose local em `127.0.0.1` (API 8000, banco 5432 por padrão). `APP_ENV=development`, credenciais explícitas, `service_started` e healthcheck de prontidão.
+
+### Etapa 5 — Decisões aprovadas e aceite
+
+- [x] Planejamento aprovado na atividade 3.1, com referência em `e2eb9e3`.
+- [x] Implementar a infraestrutura e documentar o provisionamento e a operação.
+- [x] Validar configuração, TLS, logs, metadados e migrations reais temporárias.
+- [x] Validar papéis, adoção de volume, CLI, Docker e recuperação da API.
+- [x] Validar Ruff, formatação, Typos comparado à referência, lockfile, coleta do pytest e diff.
+
+Aceite em PostgreSQL 17 descartável com Python 3.14.11. `upgrade head` com histórico vazio e reexecução aprovados. Revisões temporárias confirmaram upgrade, downgrade, rollback e `alembic check`. O contêiner pontual executou a CLI, e a API voltou de 503 a 200 sem reinício, com liveness 200. Typos sem novos apontamentos. Pytest retornou código 5, com coleta vazia e imports verificados.
+
+Revisão técnica identificou uma lacuna nos logs nativos do banco. O processo online do Alembic descarta registros dos namespaces de SQLAlchemy e Psycopg. Validados marcadores e `exc_info`, eventos Loguru, cancelamento, logger raiz, configuração da API, execução online, falha sanitizada e SQL offline em ambiente descartável.
+
+1. Provisionar `litewallet` antes do Alembic. O migrator é dono do schema e de `litewallet.alembic_version`. A API recebe `CONNECT` e `USAGE`. Preservar papéis, credenciais e grants legados até revisão administrativa.
+2. Usar o template assíncrono do Alembic com Psycopg 3, `NullPool` e `run_sync`. Compartilhar validações, URL e TLS com a API. Carregar credenciais próprias do ambiente e permitir SQL offline sem segredos.
+3. Manter `versions/` vazio até a primeira alteração real. Validar o histórico vazio e usar revisões sintéticas somente em cópia descartável. A base declarativa usa uma metadata e imports explícitos dos domínios.
+4. Usar as transações padrão do Alembic. Operadores autorizados executam uma migration por vez, verificam o banco antes de implantar a nova versão e preveem compatibilidade ou janela de manutenção.
+5. Usar a CLI com uv como fluxo principal e documentar o contêiner pontual. Incluir os scripts na imagem e preservar o Compose e `postgres_data`.
 
 ## Mapa da v1.0
 

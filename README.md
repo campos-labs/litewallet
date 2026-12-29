@@ -25,7 +25,7 @@ Em uma sandbox que compartilha o repositório com o host, use um ambiente tempor
 
 ## Executar a API localmente
 
-Provisione o papel `litewallet_api` conforme a seção de PostgreSQL local. Preencha `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` no ambiente do processo ou no arquivo local opcional, usando [`.env.example`](.env.example) como referência. A tarefa do Taskipy define `APP_ENV=development` no processo.
+Provisione o PostgreSQL e execute o Alembic conforme a seção de PostgreSQL local. Preencha `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` no ambiente do processo ou no arquivo local opcional, usando [`.env.example`](.env.example) como referência. A tarefa do Taskipy define `APP_ENV=development` no processo.
 
 ```bash
 uv run --no-env-file task dev
@@ -72,7 +72,7 @@ print(engine.dialect.driver, engine.dialect.is_async)
 PY
 ```
 
-O resultado esperado é `psycopg True`. Essa verificação confirma a seleção do driver. O Alembic está instalado e ainda precisa ser configurado para executar migrações.
+O resultado esperado é `psycopg True`, que confirma a seleção do driver. Para executar migrations, siga a seção de PostgreSQL local.
 
 ## Configurações e logs
 
@@ -149,60 +149,143 @@ docker compose up -d --wait postgres
 docker compose ps postgres
 ```
 
-O estado `healthy` indica que o PostgreSQL aceita conexões TCP. Entre no `psql` como administrador pelo socket local para provisionar o papel da API.
+O estado `healthy` indica que o PostgreSQL aceita conexões TCP. Entre no `psql` como administrador pelo socket local.
 
 ```bash
 docker compose exec postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-Execute o bloco a seguir na base verificada. Ele cria o papel somente se estiver ausente. Um papel existente com atributos inesperados ou membership é motivo para interromper e revisar.
-
-```sql
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'litewallet_api') THEN
-        CREATE ROLE litewallet_api LOGIN NOINHERIT NOSUPERUSER
-            NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-    END IF;
-    IF EXISTS (
-        SELECT FROM pg_roles AS r
-        WHERE r.rolname = 'litewallet_api'
-          AND (NOT r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolbypassrls
-               OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication
-               OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid))
-    ) THEN
-        RAISE EXCEPTION 'Revise o papel litewallet_api antes de prosseguir';
-    END IF;
-END
-$$;
-```
-
-Em volume novo dedicado ao LiteWallet, restrinja os grants públicos. Em volumes existentes, revise o impacto antes de revogar permissões compartilhadas.
+Em volume novo dedicado ao LiteWallet, restrinja os grants públicos. Em volumes existentes, siga o procedimento de adoção antes de alterar permissões.
 
 ```sql
 REVOKE CONNECT, TEMPORARY ON DATABASE :"DBNAME" FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ```
 
-Conceda acesso à base para a API. Na primeira definição ou numa rotação explícita, execute `\password litewallet_api` no `psql` e digite a senha configurada para a aplicação. Para repetir o provisionamento e preservar a senha existente, omita esse passo.
+### Provisionamento pelo administrador
+
+Verifique o servidor, a base e o administrador com `\conninfo` antes de executar o bloco. Em volume novo, verifique também que `litewallet_bootstrap` é dono da base. O bloco cria apenas os papéis ausentes, exige que ambos sejam logins sem privilégios administrativos ou memberships e confere o owner do schema. `litewallet_worker` fica reservado para uma etapa futura.
 
 ```sql
-GRANT CONNECT ON DATABASE :"DBNAME" TO litewallet_api;
+BEGIN;
+SET LOCAL search_path = pg_catalog;
+
+DO $$
+DECLARE
+    role_name name;
+BEGIN
+    FOREACH role_name IN ARRAY ARRAY['litewallet_api', 'litewallet_migrator'] LOOP
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = role_name) THEN
+            EXECUTE format(
+                'CREATE ROLE %I LOGIN NOINHERIT NOSUPERUSER '
+                'NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', role_name
+            );
+        END IF;
+        IF EXISTS (
+            SELECT FROM pg_roles AS r
+            WHERE r.rolname = role_name
+              AND (NOT r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolbypassrls
+                   OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication
+                   OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid))
+        ) THEN
+            RAISE EXCEPTION 'Revise o papel % antes de prosseguir', role_name;
+        END IF;
+    END LOOP;
+END
+$$;
+
+CREATE SCHEMA IF NOT EXISTS litewallet AUTHORIZATION litewallet_migrator;
+
+DO $$
+DECLARE
+    version_table regclass := to_regclass('litewallet.alembic_version');
+BEGIN
+    IF (SELECT nspowner FROM pg_namespace WHERE nspname = 'litewallet')
+       <> 'litewallet_migrator'::regrole THEN
+        RAISE EXCEPTION 'Revise o proprietário do schema litewallet';
+    END IF;
+    IF has_database_privilege('litewallet_api', current_database(), 'CREATE, TEMP')
+       OR EXISTS (
+           SELECT FROM pg_namespace
+           WHERE has_schema_privilege('litewallet_api', oid, 'CREATE')
+       )
+       OR EXISTS (
+           SELECT FROM pg_shdepend
+           WHERE refclassid = 'pg_authid'::regclass
+             AND refobjid = 'litewallet_api'::regrole AND deptype = 'o'
+             AND dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+       ) THEN
+        RAISE EXCEPTION 'Revise o ownership ou os privilégios de DDL da API';
+    END IF;
+    IF version_table IS NOT NULL AND EXISTS (
+        SELECT FROM pg_class
+        WHERE oid = version_table
+          AND (relkind <> 'r' OR relowner <> 'litewallet_migrator'::regrole
+               OR has_table_privilege('litewallet_api', oid,
+                   'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+               OR has_any_column_privilege('litewallet_api', oid,
+                   'SELECT, INSERT, UPDATE, REFERENCES'))
+    ) THEN
+        RAISE EXCEPTION 'Revise o tipo, o proprietário e os acessos de alembic_version';
+    END IF;
+    IF EXISTS (
+        SELECT FROM pg_default_acl AS d
+        CROSS JOIN LATERAL aclexplode(d.defaclacl) AS acl
+        WHERE d.defaclrole = 'litewallet_migrator'::regrole
+          AND d.defaclnamespace IN (0, 'litewallet'::regnamespace)
+          AND d.defaclobjtype = 'r'
+          AND acl.grantee IN (0, 'litewallet_api'::regrole)
+    ) THEN
+        RAISE EXCEPTION 'Revise os default privileges de tabelas do migrator';
+    END IF;
+END
+$$;
+
+GRANT CONNECT ON DATABASE :"DBNAME" TO litewallet_api, litewallet_migrator;
+GRANT USAGE ON SCHEMA litewallet TO litewallet_api;
+COMMIT;
 ```
 
-Verifique se o administrador é proprietário da base e se a API está sem objetos próprios. Use `\l+`, `\dn+`, `\dt+` e `\dp` para revisar owners e ACLs, e `\du+` e `\drg` para revisar papéis e memberships. Os checks abaixo incluem privilégios efetivos herdados de `PUBLIC`. Para uma base dedicada espera-se `connect = t` e os demais resultados falsos. Revise também `CREATE` e ACLs em qualquer outro schema de aplicação existente.
+Na primeira definição ou em uma rotação aprovada, use `\password litewallet_api` e `\password litewallet_migrator` no `psql` com senhas distintas. Em reexecuções, omita esse passo para preservar as senhas. Inspecione os acessos efetivos, inclusive os herdados de `PUBLIC`. A API deve ter `connect` e `usage`, com os demais resultados falsos.
 
 ```sql
 SELECT has_database_privilege('litewallet_api', current_database(), 'CONNECT') AS connect,
        has_database_privilege('litewallet_api', current_database(), 'CREATE') AS create_in_db,
        has_database_privilege('litewallet_api', current_database(), 'TEMP') AS temp,
-       has_schema_privilege('litewallet_api', 'public', 'CREATE') AS create_in_public;
+       has_schema_privilege('litewallet_api', 'litewallet', 'USAGE') AS usage,
+       has_schema_privilege('litewallet_api', 'litewallet', 'CREATE') AS create_in_schema;
 ```
 
-Saia da sessão de administração do `psql` e verifique o login por TCP. Digite a senha da API quando solicitado. O resultado deve mostrar a base esperada e `litewallet_api`.
+Saia da sessão administrativa e verifique os logins por TCP. Digite a senha de cada papel quando solicitada.
 
 ```bash
 docker compose exec postgres sh -c 'psql -X -h 127.0.0.1 -p 5432 -U litewallet_api -d "$POSTGRES_DB" -W -c "SELECT current_database(), current_user"'
+docker compose exec postgres sh -c 'psql -X -h 127.0.0.1 -p 5432 -U litewallet_migrator -d "$POSTGRES_DB" -W -c "SELECT current_database(), current_user"'
+```
+
+O schema deve existir antes do upgrade, pois o Alembic cria nele `litewallet.alembic_version` sob o papel migrator. Revise após o upgrade o owner da tabela e garanta que a API não tenha acesso efetivo a ela. Conceda à API acesso aos futuros objetos somente quando as revisões correspondentes precisarem disso.
+
+### Alembic no host
+
+Defina `APP_ENV` e as duas variáveis `POSTGRES_MIGRATOR_*` no ambiente do processo. Em desenvolvimento, o Alembic pode carregar as configurações comuns do `.env` da raiz, com precedência das variáveis do processo. As credenciais do migrator são obrigatórias no processo. Em produção, forneça `DATABASE_SSLMODE=verify-full` e `DATABASE_SSLROOTCERT` com o caminho absoluto da CA legível pelo processo.
+
+```bash
+export APP_ENV=development POSTGRES_MIGRATOR_USER=litewallet_migrator
+read -r -s -p 'Senha do migrator: ' POSTGRES_MIGRATOR_PASSWORD
+printf '\n'
+export POSTGRES_MIGRATOR_PASSWORD
+uv run --locked --no-env-file alembic upgrade head
+uv run --locked --no-env-file alembic current
+uv run --locked --no-env-file alembic heads
+uv run --locked --no-env-file alembic history
+unset POSTGRES_MIGRATOR_PASSWORD
+```
+
+Use Bash para o prompt acima. Com `versions/` vazio, é esperado que `current`, `heads` e `history` não listem revisões. Reexecutar o upgrade mantém a tabela de versão vazia. Para revisar SQL sem carregar credenciais nem abrir conexão, use `uv run --locked --no-env-file alembic upgrade head --sql`.
+
+Com o banco validado, suba a API.
+
+```bash
 docker compose up -d --build --wait api
 docker compose ps
 ```
@@ -217,7 +300,28 @@ docker compose down
 
 Identifique o projeto Compose, o nome físico do volume `postgres_data`, o administrador efetivo e a base existente. Verifique se há um backup recuperável e obtenha autorização antes de mudar o ambiente existente. No cluster de destino, revise papéis, memberships, ownership e permissões herdadas de `PUBLIC` com as consultas anteriores. Preserve o volume, a montagem, os proprietários e os grants existentes até revisar qualquer alteração. Use a identidade administrativa e a senha já vigentes em `POSTGRES_INIT_USER` e `POSTGRES_INIT_PASSWORD`. Em um volume previamente inicializado, mudar essas variáveis ou recriar o contêiner não altera o cluster nem as senhas.
 
-Com o administrador real, aplique somente a criação/verificação do papel e os grants aprovados. Se `litewallet_api` já for administrador, possuir objetos ou receber privilégios excessivos, interrompa e revise as dependências antes de trocar credenciais ou grants. Para rotação, use `\password` explicitamente, atualize o segredo e recrie a API para carregar a senha. Em falha parcial, confira os papéis e grants aplicados e retome do passo pendente preservando o volume. Teste a autenticação da API e o readiness antes de concluir a adoção.
+Antes do provisionamento, inventarie owners, objetos, grants, default privileges e memberships com `\l+`, `\dn+`, `\dt+`, `\dp`, `\ddp`, `\du+` e `\drg`. Procure tabelas de versão em todos os schemas e compare o histórico registrado com as revisões do código. Interrompa a adoção se encontrar objetos divergentes, histórico incompatível, owners inesperados ou privilégios excessivos. Reconcilie cada diferença com uma alteração aprovada antes do upgrade, sem usar `stamp head` para ocultá-la.
+
+Com o administrador efetivo, aplique o bloco de provisionamento somente após a revisão. Preserve senhas, dados, owners e grants existentes até aprovar qualquer mudança específica. Se houver rotação, use `\password` e atualize apenas o processo que usa o segredo alterado. Conclua verificando os dois logins, `alembic current` e a prontidão da API.
+
+### Alembic em contêiner pontual
+
+Da raiz, construa a imagem com `docker build -t litewallet:local .`. Defina `LITEWALLET_COMPOSE_NETWORK` com a rede do projeto Compose em uso. Use `export` para `POSTGRES_DB` e as duas variáveis do migrator no shell, como no fluxo do host. O contêiner usa o DNS `postgres` e a porta interna `5432`.
+
+```bash
+docker run --rm --network "$LITEWALLET_COMPOSE_NETWORK" \
+  -e APP_ENV=development -e POSTGRES_HOST=postgres -e POSTGRES_PORT=5432 \
+  -e POSTGRES_DB -e POSTGRES_MIGRATOR_USER -e POSTGRES_MIGRATOR_PASSWORD \
+  litewallet:local alembic upgrade head
+```
+
+Em um destino com TLS, forneça o host que consta no certificado e monte a CA em modo somente leitura no caminho informado por `DATABASE_SSLROOTCERT`. Passe apenas as variáveis necessárias ao migrator.
+
+### Política de revisões e releases
+
+Versione as migrations junto ao código e inclua em cada release as revisões da versão. A primeira revisão permanente deve registrar uma mudança real. Use o ID gerado pelo Alembic e uma descrição curta em `snake_case`. Revise o SQL e o downgrade, aplique Ruff aos scripts e confira se o grafo tem um único head quando houver revisões. Execute `alembic check` em uma base de validação e revise manualmente alterações que o autogenerate não cobre, como grants e políticas RLS.
+
+Somente desenvolvedores autorizados executam migrations, uma por vez, com o papel migrator. Verifique o destino, o estado da base e o backup antes do upgrade. Confira o resultado no banco antes de implantar a nova versão da aplicação. Preserve a compatibilidade com a versão em execução ou combine uma janela de manutenção. Em falha, confira objetos e versão antes de repetir. Use downgrade somente quando a revisão tiver reversão segura e validada. As migrations têm execução própria, fora do lifespan da API.
 
 ## Desenvolvimento e testes
 
