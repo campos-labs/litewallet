@@ -1,9 +1,9 @@
 # LiteWallet v1.0 — Retomada
 
-**3.1 · Etapa 6/8 · Fixtures e integração API/banco** — `feat/3-identidade-e-tenant`
-A Etapa 5 foi implementada e validada. A Etapa 6 está pendente de planejamento.
+**3.1 · Etapa 7/8 · GitHub Actions e check obrigatório** — `feat/3-identidade-e-tenant`
+A Etapa 6 foi implementada e validada. A Etapa 7 está pendente de planejamento.
 
-- [ ] Planejar a Etapa 6 antes de editar.
+- [ ] Planejar a Etapa 7 antes de editar.
 
 ## 3.1 — Etapas da base modular
 
@@ -12,7 +12,7 @@ A Etapa 5 foi implementada e validada. A Etapa 6 está pendente de planejamento.
 - [x] 3. FastAPI e rotas de saúde · `3133ec2`
 - [x] 4. PostgreSQL assíncrono
 - [x] 5. Alembic, metadados, papel de migração e `upgrade head`
-- [ ] 6. Fixtures isoladas e teste de integração API/banco
+- [x] 6. Fixtures isoladas e teste de integração API/banco
 - [ ] 7. GitHub Actions e check obrigatório após validação
 - [ ] 8. README e reprodução em clone limpo
 
@@ -50,6 +50,23 @@ Revisão técnica identificou uma lacuna nos logs nativos do banco. O processo o
 3. Manter `versions/` vazio até a primeira alteração real. Validar o histórico vazio e usar revisões sintéticas somente em cópia descartável. A base declarativa usa uma metadata e imports explícitos dos domínios.
 4. Usar as transações padrão do Alembic. Operadores autorizados executam uma migration por vez, verificam o banco antes de implantar a nova versão e preveem compatibilidade ou janela de manutenção.
 5. Usar a CLI com uv como fluxo principal e documentar o contêiner pontual. Incluir os scripts na imagem e preservar o Compose e `postgres_data`.
+
+### Etapa 6 — Decisões aprovadas e aceite
+
+1. Usar Compose exclusivo com PostgreSQL 17, projeto por execução, `tmpfs`, porta dinâmica no loopback e credenciais fictícias. Provisionar sob demanda. Se a preparação falhar, a integração deve indicar a falha.
+2. Compartilhar contêiner e papéis por sessão. Isolar base, engine, sessões, aplicação, HTTPX e loop por teste. Aplicar os privilégios das Etapas 4 e 5 e executar revisões sintéticas em cópias temporárias do Alembic.
+3. Executar a suíte completa por padrão, com atalho rápido sem Docker. Medir linhas e branches sem percentual mínimo obrigatório, com terminal e opções de HTML e XML.
+
+- [x] Validar configuração, FastAPI, logging, PostgreSQL e Alembic em Python 3.14.11 com ambiente externo e dependências do lockfile.
+- [x] Demonstrar prontidão 200 → 503 → 200 na mesma aplicação, liveness 200 durante a indisponibilidade, cancelamento, devolução ao pool e limpeza de recursos.
+- [x] Validar suíte rápida, integração repetida e isolada, falha explícita de provisionamento, cobertura, proteção de credenciais, Ruff, Typos, lockfile e diff.
+- [x] Atualizar README e registrar os resultados antes de passar para o planejamento da Etapa 7.
+
+A suíte rápida aprovou 58 testes em 7,01 s com Docker fora do `PATH`. A integração aprovou 11 testes em 45,78 s e repetiu o resultado em 43,49 s. Dois testes de integração executados isoladamente passaram em 9,76 s. A suíte completa aprovou 69 testes em 51,47 s, com zero reprovações e zero casos ignorados.
+
+Cobertura de `litewallet` de 90,41% das linhas (669/740) e 78,06% dos branches (153/196). Os módulos com menor cobertura combinada foram `main.py` (75,34%), `api/server_logging.py` (79,59%) e `db/health.py` (82,61%). Relatórios HTML e XML foram gerados no ambiente temporário.
+
+A falta do Docker e uma falha de autenticação provocada após a subida do PostgreSQL produziram falhas explícitas de setup, sem expor credenciais. As bases foram removidas e a verificação final confirmou a limpeza dos recursos do Compose de testes. A configuração do Uvicorn passou a descartar registros de `uvicorn.access` com `NullHandler`, cobrindo o caminho que podia escrever dados brutos no handler de contingência. Ruff, formatação, Typos em relação a `ca96dfa`, lockfile e diff foram validados.
 
 ## Mapa da v1.0
 

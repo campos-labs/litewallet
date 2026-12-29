@@ -333,10 +333,37 @@ As tarefas estão definidas no [pyproject.toml](pyproject.toml).
 | `uv run task lint` | Verifica o código com Ruff. |
 | `uv run ruff format --check` | Verifica a formatação sem alterar arquivos. |
 | `uv run task format` | Aplica as correções automáticas do Ruff e formata o código. |
-| `uv run pytest -q` | Executa os testes disponíveis. |
-| `uv run task test` | Executa o lint e os testes com cobertura do pacote `litewallet`. Após sucesso, gera o relatório em `htmlcov/index.html`. |
+| `uv run task test-unit` | Executa os testes rápidos e contratos ASGI sem Docker. |
+| `uv run pytest tests/integration` | Executa a integração com PostgreSQL descartável. |
+| `uv run pytest` | Executa a suíte completa. |
+| `uv run task test` | Executa a suíte completa e exibe cobertura de linhas, branches e linhas faltantes do pacote `litewallet`. |
 
-Por enquanto, `tests/` contém apenas `__init__.py` e ainda não há testes funcionais. O pytest retorna código 5 quando não encontra testes. A medição de cobertura do pacote `litewallet` depende dos primeiros testes.
+Os testes rápidos ficam em `tests/unit/`. Os testes com banco ficam em `tests/integration/` e usam o marcador `integration`. Para executar um caso específico, use o caminho e o nome do teste, por exemplo `uv run pytest tests/integration/test_database.py::test_query_cancellation_returns_the_connection_to_the_pool`.
+
+### Banco de integração e cobertura
+
+A integração requer Docker no socket local `/var/run/docker.sock`, Docker Compose com suporte a `up --wait` e acesso à imagem `postgres:17-bookworm`. A fixture inicia [tests/compose.yml](tests/compose.yml) na primeira solicitação de banco. Cada execução tem projeto exclusivo, porta dinâmica em `127.0.0.1`, credenciais fictícias e dados em `tmpfs`. As configurações vêm desse projeto, com arquivo de ambiente explícito e configuração Docker temporária. O Compose de desenvolvimento e seu banco podem continuar em execução.
+
+Os papéis são compartilhados na execução, e cada teste recebe sua própria base com schema `litewallet`. As conexões HTTP, as sessões e os pools são encerrados antes da remoção das bases. As revisões sintéticas do Alembic são geradas em diretórios temporários. O teardown remove o projeto de teste. Se Docker, Compose ou a preparação do banco falharem, o pytest sinaliza falha de setup da integração. Confira o daemon local, o plugin Compose e a disponibilidade da imagem.
+
+Após `uv run task test`, execute `uv run coverage html` para gerar `htmlcov/index.html` ou `uv run coverage xml` para gerar `coverage.xml`. A cobertura serve como referência para a CI da próxima etapa.
+
+### Executar no SBX
+
+Na raiz do repositório, confira a versão do Python e prepare um ambiente externo com as dependências travadas. Use os executáveis desse ambiente durante a validação.
+
+```sh
+set -e
+stage_dir=$(mktemp -d /tmp/litewallet-tests.XXXXXXXX)
+stage_python=$(command -v python3)
+test "$("$stage_python" --version)" = "Python 3.14.11"
+env -u VIRTUAL_ENV -u UV_ENV_FILE UV_PROJECT_ENVIRONMENT="$stage_dir/venv" \
+    uv sync --locked --python "$stage_python" --no-python-downloads
+"$stage_dir/venv/bin/python" -m pytest -q tests/unit
+"$stage_dir/venv/bin/python" -m pytest -q tests/integration
+COVERAGE_FILE="$stage_dir/.coverage" PATH="$stage_dir/venv/bin:$PATH" \
+    "$stage_dir/venv/bin/task" test
+```
 
 ## Fluxo previsto para a v1.0
 

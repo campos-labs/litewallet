@@ -45,13 +45,17 @@ quote-style = 'single'
 
 [tool.pytest.ini_options]
 pythonpath = "."
-addopts = '-p no:warnings'
+testpaths = ['tests']
+addopts = '--strict-markers'
+markers = ['integration: requires disposable PostgreSQL started by Docker Compose']
+asyncio_mode = 'strict'
+asyncio_default_fixture_loop_scope = 'function'
+asyncio_default_test_loop_scope = 'function'
 
 [tool.taskipy.tasks]
 dev = 'APP_ENV=development uvicorn litewallet.main:create_server_app --factory --lifespan on --host 127.0.0.1 --port 8000 --reload --reload-dir litewallet --no-access-log --no-proxy-headers --no-server-header --log-config uvicorn-log.json --timeout-graceful-shutdown 15'
 lint = 'ruff check'
 pre_format = 'ruff check --fix'
 format = 'ruff format'
-pre_test = 'task lint'
-test = 'pytest -s -x --cov=litewallet -vv'
-post_test = 'coverage html'
+test-unit = 'pytest -q tests/unit'
+test = 'pytest --cov=litewallet --cov-branch --cov-report=term-missing'
