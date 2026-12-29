@@ -5,12 +5,16 @@
     "server": {
       "class": "litewallet.api.server_logging.ServerHandler",
       "stream": "ext://sys.stderr"
-    }
+    },
+    "discard_database": {"class": "logging.NullHandler"}
   },
   "loggers": {
     "uvicorn": {"handlers": ["server"], "level": "INFO", "propagate": false},
     "uvicorn.error": {"handlers": [], "level": "INFO", "propagate": true},
     "uvicorn.asgi": {"handlers": [], "level": "INFO", "propagate": true},
-    "uvicorn.access": {"handlers": [], "propagate": false}
+    "uvicorn.access": {"handlers": [], "propagate": false},
+    "sqlalchemy.engine": {"handlers": ["discard_database"], "propagate": false},
+    "sqlalchemy.pool": {"handlers": ["discard_database"], "propagate": false},
+    "psycopg": {"handlers": ["discard_database"], "propagate": false}
   }
 }

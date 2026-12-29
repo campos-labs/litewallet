@@ -1,10 +1,28 @@
 # LiteWallet v1.0 — Retomada
 
-**3.1 · Etapa 4/8 · PostgreSQL assíncrono** — `feat/3-identidade-e-tenant`
-Confira o diff desde `3133ec2`. Só infraestrutura da API. Domínio, login e RLS ficam para 3.2–3.6.
+**3.1 · Etapa 5/8 · Alembic** — `feat/3-identidade-e-tenant`
+A Etapa 4 foi implementada e validada. A Etapa 5 está pendente de planejamento.
+
+- [ ] Planejar a Etapa 5 antes de editar.
+
+## 3.1 — Etapas da base modular
+
+- [x] 1. Estrutura e dependências · `498f1bd`
+- [x] 2. Configuração por ambiente e logs · `2832dd2`
+- [x] 3. FastAPI e rotas de saúde · `3133ec2`
+- [x] 4. PostgreSQL assíncrono
+- [ ] 5. Alembic, metadados, papel de migração e `upgrade head`
+- [ ] 6. Fixtures isoladas e teste de integração API/banco
+- [ ] 7. GitHub Actions e check obrigatório após validação
+- [ ] 8. README e reprodução em clone limpo
+
+Ao avançar, preserve as decisões aprovadas na seção da atividade. Marque 3.1 somente após as oito etapas.
+
+### Etapa 4 — Decisões aprovadas e aceite
 
 - [x] Planejamento aprovado em 28/12/2026.
-- [ ] Implementar as oito decisões, atualizar `.env.example` e README e validar.
+- [x] Implementar as oito decisões, atualizar `.env.example` e README e validar.
+- [x] Aceite em banco descartável. Ready 200 → 503 → 200 sem reiniciar a API, live 200 durante a interrupção e conexões devolvidas ao pool.
 
 1. Sem banco, iniciar com prontidão 503. `/health/live` independe dele.
 2. Criar `AsyncEngine` e fábrica no lifespan, liberar o pool ao encerrar. Usar `db/{engine,session,health}.py` e `api/dependencies.py`.
@@ -14,21 +32,6 @@ Confira o diff desde `3133ec2`. Só infraestrutura da API. Domínio, login e RLS
 6. Produção exige `DATABASE_SSLMODE=verify-full` e CA em `DATABASE_SSLROOTCERT`. Manter `DATABASE_ECHO` reservado. API sem eco SQL ou do pool. Ocultar parâmetros e segredos.
 7. `/health/ready` usa uma sondagem compartilhada com `SELECT 1` no pool da API. Responder em até 3 s e acompanhar a limpeza.
 8. Compose local em `127.0.0.1` (API 8000, banco 5432 por padrão). `APP_ENV=development`, credenciais explícitas, `service_started` e healthcheck de prontidão.
-
-**Aceite** — Interromper e restaurar o banco. Verificar ready 200 → 503 → 200 sem reiniciar a API, live sempre 200 e devolução das conexões ao pool.
-
-## 3.1 — Etapas da base modular
-
-- [x] 1. Estrutura e dependências · `498f1bd`
-- [x] 2. Configuração por ambiente e logs · `2832dd2`
-- [x] 3. FastAPI e rotas de saúde · `3133ec2`
-- [ ] 4. PostgreSQL assíncrono
-- [ ] 5. Alembic, metadados, papel de migração e `upgrade head`
-- [ ] 6. Fixtures isoladas e teste de integração API/banco
-- [ ] 7. GitHub Actions e check obrigatório após validação
-- [ ] 8. README e reprodução em clone limpo
-
-Ao avançar, preserve as decisões aprovadas na seção da atividade. Marque 3.1 somente após as oito etapas.
 
 ## Mapa da v1.0
 

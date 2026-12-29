@@ -69,6 +69,9 @@ _FIELD_REASONS = {
     'example_password': 'must not use the example password',
     'development_example': 'must not use a development example in production',
     'production_option': 'is not allowed in production',
+    'production_sslmode': 'must be verify-full in production',
+    'sslrootcert_required': 'is required with verify-full',
+    'invalid_sslrootcert': 'must be an absolute path to a readable CA file',
 }
 
 
@@ -151,6 +154,12 @@ class Settings(BaseSettings):
     database_echo: bool = Field(
         default=False, validation_alias='DATABASE_ECHO'
     )
+    database_sslmode: Literal['disable', 'verify-full'] = Field(
+        default='disable', validation_alias='DATABASE_SSLMODE'
+    )
+    database_sslrootcert: Path | None = Field(
+        default=None, validation_alias='DATABASE_SSLROOTCERT'
+    )
 
     def __init__(
         self, *, _env_file: Path | None = None, **values: Any
@@ -190,16 +199,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode='before')
     @classmethod
-    def _development_defaults(cls, values: object) -> object:
-        if (
-            isinstance(values, dict)
-            and values.get('APP_ENV') == AppEnvironment.DEVELOPMENT
-        ):
+    def _environment_defaults(cls, values: object) -> object:
+        if not isinstance(values, dict):
+            return values
+        if values.get('APP_ENV') == AppEnvironment.DEVELOPMENT:
             return {
                 'POSTGRES_HOST': 'localhost',
                 'POSTGRES_PORT': 5432,
                 **values,
             }
+        if values.get('APP_ENV') == AppEnvironment.PRODUCTION:
+            return {'DATABASE_SSLMODE': 'verify-full', **values}
         return values
 
     @field_validator('app_name')
@@ -268,6 +278,35 @@ class Settings(BaseSettings):
             raise _invalid('example_password')
         return value
 
+    @field_validator('database_sslmode')
+    @classmethod
+    def _validate_sslmode(
+        cls, value: Literal['disable', 'verify-full'], info: ValidationInfo
+    ) -> Literal['disable', 'verify-full']:
+        if (
+            info.data.get('app_env') == AppEnvironment.PRODUCTION
+            and value != 'verify-full'
+        ):
+            raise _invalid('production_sslmode')
+        return value
+
+    @field_validator('database_sslrootcert')
+    @classmethod
+    def _validate_sslrootcert(
+        cls, value: Path | None, info: ValidationInfo
+    ) -> Path | None:
+        if info.data.get('database_sslmode') != 'verify-full':
+            return value
+        if value is None:
+            raise _invalid('sslrootcert_required')
+        try:
+            if value.is_absolute() and value.is_file():
+                with value.open('rb'):
+                    return value
+        except OSError, ValueError:
+            pass
+        raise _invalid('invalid_sslrootcert')
+
 
 def _validation_details(error: ValidationError) -> str:
     aliases = {
@@ -280,6 +319,8 @@ def _validation_details(error: ValidationError) -> str:
         field = next(iter(issue['loc']), None)
         name = field if field in aliases else 'settings'
         reason = _FIELD_REASONS.get(issue['type'], 'has an invalid value')
+        if name == 'DATABASE_SSLMODE' and issue['type'] == 'literal_error':
+            reason = 'must be disable or verify-full'
         details.append(f'{name}: {reason}')
     return '; '.join(details)
 

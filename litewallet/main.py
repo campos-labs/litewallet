@@ -3,7 +3,7 @@
 import logging
 import tomllib
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -14,35 +14,56 @@ from litewallet.api.middleware import RequestMiddleware
 from litewallet.api.router import create_router
 from litewallet.core.config import AppEnvironment, Settings, get_settings
 from litewallet.core.logging import configure_logging
+from litewallet.db.engine import create_engine
+from litewallet.db.health import ReadinessProbe
+from litewallet.db.session import create_session_factory
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.ready = False
+    state = app.state
+    state.ready = False
+    engine = None
     try:
-        configure_logging(app.state.settings)
+        configure_logging(state.settings)
+        engine = create_engine(state.settings)
+        factory = create_session_factory(engine)
+        probe = ReadinessProbe(engine)
         logger.bind(event='application.started').info('Application started')
-    except Exception:
+    except BaseException:
         with suppress(Exception):
             logger.bind(event='application.startup_failed').error(
                 'Application startup failed'
             )
+        if engine is not None:
+            await engine.dispose()
         raise
 
-    app.state.ready = True
+    state.engine = engine
+    state.session_factory = factory
+    state.readiness_probe = probe
+    state.ready = True
     try:
         yield
     finally:
-        app.state.ready = False
-
-    try:
-        logger.bind(event='application.stopped').info('Application stopped')
-    except Exception:
-        with suppress(Exception):
-            logger.bind(event='application.shutdown_failed').error(
-                'Application shutdown failed'
+        state.ready = False
+        try:
+            async with AsyncExitStack() as cleanup:
+                cleanup.push_async_callback(engine.dispose)
+                await probe.close()
+            logger.bind(event='application.stopped').info(
+                'Application stopped'
             )
-        raise
+        except Exception:
+            with suppress(Exception):
+                logger.bind(event='application.shutdown_failed').error(
+                    'Application shutdown failed'
+                )
+            raise
+        finally:
+            state.engine = None
+            state.session_factory = None
+            state.readiness_probe = None
 
 
 def create_app(settings: Settings | None = None) -> RequestMiddleware:

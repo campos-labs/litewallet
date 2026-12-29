@@ -33,6 +33,7 @@ _EVENT_LABELS = {
     'http.request.completed': 'HTTP request completed',
     'http.request.failed': 'HTTP request failed',
     'database.unavailable': 'Database unavailable',
+    'database.recovered': 'Database recovered',
     'workflow.started': 'Workflow started',
     'workflow.completed': 'Workflow completed',
 }

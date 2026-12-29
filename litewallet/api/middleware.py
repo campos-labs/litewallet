@@ -117,6 +117,13 @@ def _log_request(
     *,
     completed: bool,
 ) -> None:
+    if (
+        error_code is None
+        and completed
+        and status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        and scope.get('state', {}).get('readiness_unavailable') is True
+    ):
+        return
     if error_code is None:
         if status_code == HTTPStatus.SERVICE_UNAVAILABLE:
             error_code = 'unavailable'

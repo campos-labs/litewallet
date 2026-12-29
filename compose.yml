@@ -4,8 +4,8 @@ services:
 
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_INIT_USER:?Defina POSTGRES_INIT_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_INIT_PASSWORD:?Defina POSTGRES_INIT_PASSWORD}
 
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
@@ -14,10 +14,41 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
     healthcheck:
-      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -p 5432 -t 2 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
+
+  api:
+    build: .
+
+    environment:
+      APP_ENV: development
+      APP_NAME: ${APP_NAME:-LiteWallet}
+      DEBUG: "${DEBUG:-false}"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      DATABASE_ECHO: "${DATABASE_ECHO:-false}"
+
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+
+    depends_on:
+      postgres:
+        condition: service_started
+
+    stop_grace_period: 30s
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=4).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 3
       start_period: 10s
 
 volumes:
