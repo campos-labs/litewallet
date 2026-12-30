@@ -1,11 +1,13 @@
 # LiteWallet v1.0 — Retomada
 
-**3.1 · Etapa 8/8 · README e reprodução em clone limpo** — `feat/3-identidade-e-tenant`
-A Etapa 8 está concluída. O roteiro do README foi validado em clone limpo do commit `1a7bb903a571c2b9adc9d6d67afa4c0d61af3b5c`. A atividade 3.1 aguarda o aceite operacional da Etapa 7.
+**3.1 · Etapa 7/8 · Aceite operacional da CI** — `feat/3-identidade-e-tenant`
+A CI da [PR #11](https://github.com/campos-labs/litewallet/pull/11) foi aprovada. A Etapa 8 está concluída, com o roteiro do README validado em clone limpo do commit `1a7bb903a571c2b9adc9d6d67afa4c0d61af3b5c`.
 
 - [x] Aprovar o planejamento, atualizar o README e conferir o `.env.example`.
 - [x] Registrar o SHA do commit da documentação e as evidências de reprodução em clone limpo.
-- [ ] Registrar as execuções no GitHub e o aceite administrativo conforme a sequência da Etapa 7.
+- [x] Registrar as evidências da CI na PR e a aprovação da validação local do Typos para o aceite.
+- [ ] Registrar as evidências de `merge_group` e do push na `main`, configurar o check obrigatório e comprovar o bloqueio na próxima PR regular.
+- [ ] Registrar o aceite operacional final da Etapa 7 e concluir a atividade 3.1.
 
 ## 3.1 — Etapas da base modular
 
@@ -74,6 +76,7 @@ A falta do Docker e uma falha de autenticação provocada após a subida do Post
 
 1. Usar `[default.extend-words]` em [`typos.toml`](typos.toml) para palavras válidas em português revisadas individualmente. Novos apontamentos continuam bloqueando o check.
 2. Ativar o check **Validações do LiteWallet** no ruleset existente depois de comprovar os três eventos no GitHub. O responsável mantém as regras vigentes da fila de merge e verifica o bloqueio com check falho ou ausente.
+3. O responsável aprovou a falha controlada do Typos realizada na validação local da Etapa 7 como evidência de aceite. A aprovação dispensa provocar uma falha no GitHub Actions.
 
 O [workflow CI](.github/workflows/ci.yml) executa um job em `ubuntu-24.04`, com Python de `.python-version`, uv 0.14.0, permissões de leitura e Actions fixadas por SHA completo. O cache do uv é gravado apenas em pushes na `main`. A suíte completa reutiliza o Compose da Etapa 6, e o teste das migrations do repositório executa `alembic check` como migrator na mesma base descartável após o upgrade. O resumo do job apresenta linhas e branches separadamente, sem percentual mínimo.
 
@@ -86,10 +89,14 @@ O [workflow CI](.github/workflows/ci.yml) executa um job em `ubuntu-24.04`, com 
 
 **Aceite operacional**
 
-- [ ] O responsável realiza commit e push após revisão técnica e validação local.
-- [ ] Registrar um PR com check aprovado, uma falha controlada e o cancelamento de uma execução obsoleta. Repetir a integração no runner para verificar os testes sensíveis a tempo.
-- [ ] Registrar a execução aprovada de `merge_group`, integrar o workflow na `main` pelo fluxo vigente e registrar a execução aprovada do push resultante. A validação acompanha o fluxo normal da Issue #3.
-- [ ] O responsável confirma o contexto e a origem do check emitido, torna-o obrigatório no ruleset da `main` e registra a evidência de que um PR com check falho ou ausente fica bloqueado.
+- [x] Realizar commit e push da branch `feat/3-identidade-e-tenant` e abrir a [PR #11](https://github.com/campos-labs/litewallet/pull/11).
+- [x] Aprovar a CI na execução [52665964876](https://github.com/campos-labs/litewallet/actions/runs/52665964876), confirmar o cancelamento automático da execução obsoleta [52667487000](https://github.com/campos-labs/litewallet/actions/runs/52667487000) e aprovar a CI na execução [52667561784](https://github.com/campos-labs/litewallet/actions/runs/52667561784).
+- [x] Repetir com sucesso os testes de integração no runner do GitHub para verificar os testes sensíveis a tempo.
+- [ ] Comprovar e registrar a execução aprovada de `merge_group` pelo fluxo vigente da Issue #3.
+- [ ] Comprovar e registrar a execução aprovada do push na `main` após o merge da PR #11.
+- [ ] Confirmar o contexto e a origem do check **Validações do LiteWallet** e torná-lo obrigatório no ruleset existente da `main`.
+- [ ] Comprovar e registrar o bloqueio de PRs com check falho ou ausente na próxima PR regular.
+- [ ] Registrar o aceite operacional final da Etapa 7 e concluir a atividade 3.1.
 
 ### Etapa 8 — Documentação e aceite
 
