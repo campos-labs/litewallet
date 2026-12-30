@@ -6,7 +6,7 @@ O LiteWallet é um projeto da Campos Labs para registrar e acompanhar despesas p
 
 O repositório está em preparação para a v1.0. A aplicação FastAPI já roda localmente e em Docker, com monitoramento de liveness e readiness.
 
-A entrega **Identidade e Tenant** prevê login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose executa a API e o PostgreSQL para desenvolvimento local. A API usa SQLAlchemy assíncrono com Psycopg 3. Os endpoints de negócio, os workers e as migrações estão previstos para as próximas etapas.
+A entrega **Identidade e Tenant** prevê login pelo Google e criação de um espaço individual de dados por usuário. O Docker Compose executa a API e o PostgreSQL para desenvolvimento local. A API usa SQLAlchemy assíncrono com Psycopg 3. A infraestrutura do Alembic está disponível e o histórico de revisões está vazio. Os endpoints de negócio e os workers estão previstos para as próximas etapas.
 
 O pacote `litewallet` reúne a base do monólito modular. `main.py` expõe `create_app(settings=None)` e `create_server_app()` e coordena o ciclo de vida da aplicação. `api/` reúne a composição dos routers, o monitoramento, o tratamento de exceções e o middleware ASGI. `core/` reúne configuração e logging. `db/` concentra a engine, a fábrica de sessões e a sondagem do PostgreSQL. Os domínios de negócio serão adicionados em `modules/`.
 
@@ -22,6 +22,162 @@ uv sync --locked
 O `uv` cria o ambiente virtual em `.venv` e instala as dependências de aplicação e desenvolvimento conforme o [uv.lock](uv.lock). Os comandos abaixo usam esse ambiente automaticamente. Para estas verificações, basta ter as dependências instaladas.
 
 Em uma sandbox que compartilha o repositório com o host, use um ambiente temporário próprio fora da árvore de trabalho. Defina `UV_PROJECT_ENVIRONMENT` com o caminho absoluto antes da sincronização e use os binários desse ambiente nas verificações.
+
+## Reproduzir em clone limpo
+
+Use Git, Bash, curl, uv 0.14.0, Python 3.14.11 e Docker no socket local `/var/run/docker.sock`, com Docker Compose que ofereça `up --wait` e `start --wait`. A reprodução precisa de acesso às dependências do lockfile e às imagens referenciadas pelo [Compose](compose.yml) e pelo [Dockerfile](Dockerfile). Execute os blocos na mesma sessão Bash e prossiga após cada verificação bem-sucedida.
+
+### 1. Clonar o commit e instalar as dependências
+
+Na raiz do repositório de origem, selecione o commit a reproduzir. O exemplo parte do `HEAD` e clona somente o conteúdo versionado.
+
+```bash
+source_repo=$(git rev-parse --show-toplevel)
+repro_sha=$(git rev-parse HEAD)
+repro_dir=$(mktemp -d /tmp/litewallet-repro.XXXXXXXX)
+git clone --no-local --no-checkout "$source_repo" "$repro_dir/checkout"
+cd "$repro_dir/checkout"
+git checkout --detach "$repro_sha"
+git rev-parse HEAD
+git status --short
+```
+
+Guarde o SHA e confira se `git status --short` retorna vazio. Em uma sessão dedicada à reprodução, descarte variáveis herdadas de configuração da aplicação, do banco e das ferramentas.
+
+```bash
+unset VIRTUAL_ENV CONDA_PREFIX DEBUG LOG_LEVEL API_HOST_PORT
+unset "${!APP_@}" "${!POSTGRES_@}" "${!DATABASE_@}" "${!PG@}"
+unset "${!COMPOSE_@}" "${!DOCKER_@}" "${!UV_@}" "${!PYTHON@}"
+export UV_NO_ENV_FILE=1 UV_NO_CONFIG=1
+export UV_PROJECT_ENVIRONMENT="$repro_dir/checkout/.venv"
+export UV_CACHE_DIR="$repro_dir/uv-cache"
+uv --version
+test "$(uv --version | cut -d ' ' -f 2)" = 0.14.0
+uv python find --no-python-downloads "$(cat .python-version)" ||
+    uv python install "$(cat .python-version)"
+uv lock --check
+uv sync --locked
+test "$(.venv/bin/python --version)" = "Python $(cat .python-version)"
+uv pip check --python .venv/bin/python
+```
+
+### 2. Iniciar um PostgreSQL descartável e provisionar os papéis
+
+Use as variáveis de [`.env.example`](.env.example) para criar o `.env` do clone. O bloco seleciona duas portas livres no loopback e usa senhas fictícias. Se outro processo ocupar uma porta antes de o Compose publicá-la, repita a seleção no projeto descartável.
+
+```bash
+read -r POSTGRES_PORT API_HOST_PORT < <(.venv/bin/python - <<'PY'
+from socket import socket
+
+with socket() as postgres, socket() as api:
+    postgres.bind(("127.0.0.1", 0))
+    api.bind(("127.0.0.1", 0))
+    print(postgres.getsockname()[1], api.getsockname()[1])
+PY
+)
+cat > .env <<EOF
+POSTGRES_HOST=127.0.0.1
+POSTGRES_PORT=${POSTGRES_PORT:?}
+API_HOST_PORT=${API_HOST_PORT:?}
+POSTGRES_DB=litewallet_repro
+POSTGRES_INIT_USER=litewallet_bootstrap
+POSTGRES_INIT_PASSWORD=FakeBootstrapRepro
+POSTGRES_USER=litewallet_api
+POSTGRES_PASSWORD=FakeApiRepro
+EOF
+
+repro_suffix=${repro_dir##*.}
+repro_project="litewallet-repro-${repro_suffix,,}"
+mkdir "$repro_dir/docker"
+repro_docker() {
+    docker --config "$repro_dir/docker" --host unix:///var/run/docker.sock "$@"
+}
+repro_compose() {
+    repro_docker compose --project-name "$repro_project" \
+        --env-file "$repro_dir/checkout/.env" -f "$repro_dir/checkout/compose.yml" "$@"
+}
+repro_docker info --format '{{.ServerVersion}}'
+repro_docker compose version
+repro_docker ps -a --filter "label=com.docker.compose.project=$repro_project"
+repro_docker network ls --filter "label=com.docker.compose.project=$repro_project"
+repro_docker volume ls --filter "label=com.docker.compose.project=$repro_project"
+repro_docker image ls --filter "reference=$repro_project-api"
+```
+
+Confira se as listagens estão vazias antes de iniciar o projeto. Use `repro_compose` para todos os comandos deste projeto, inclusive na limpeza.
+
+```bash
+repro_compose config --quiet
+repro_compose up -d --wait postgres
+repro_compose ps postgres
+repro_compose exec postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+No `psql`, use `\conninfo` para verificar se a sessão usa `litewallet_bootstrap` e a base `litewallet_repro` do banco descartável. Execute a revogação de grants públicos de [Volume novo](#volume-novo), siga o [provisionamento pelo administrador](#provisionamento-pelo-administrador) e confira os privilégios efetivos. Defina `FakeApiRepro` para `litewallet_api` e `FakeMigratorRepro` para `litewallet_migrator` com `\password`. Saia da sessão e execute as duas verificações de login por TCP do provisionamento usando `repro_compose exec`.
+
+### 3. Executar o Alembic e verificar a API
+
+Siga [Alembic no host](#alembic-no-host) usando a senha fictícia do migrator. Reexecute `upgrade head` antes de remover a variável de senha. Com o histórico vazio, `current`, `heads` e `history` retornam sem revisões. Reabra o `psql` como bootstrap no banco descartável e confira a tabela de versão.
+
+```sql
+SELECT tableowner FROM pg_tables
+WHERE schemaname = 'litewallet' AND tablename = 'alembic_version';
+SELECT count(*) FROM litewallet.alembic_version;
+SELECT has_table_privilege(
+    'litewallet_api', 'litewallet.alembic_version',
+    'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN'
+) AS api_has_access;
+```
+
+O resultado esperado é proprietário `litewallet_migrator`, zero linhas e `api_has_access` com valor `f`. Saia do `psql` e suba a API.
+
+```bash
+repro_compose up -d --build --wait api
+repro_compose ps
+repro_api_id=$(repro_compose ps -q api)
+repro_api_started=$(repro_docker inspect -f '{{.State.StartedAt}}' "$repro_api_id")
+repro_health() {
+    for probe in live ready; do
+        curl --noproxy '*' -sS --max-time 5 -w ' HTTP %{http_code}\n' \
+            "http://127.0.0.1:$API_HOST_PORT/health/$probe"
+    done
+}
+repro_health
+repro_compose stop postgres
+repro_health
+repro_compose start --wait postgres
+repro_health
+test "$(repro_compose ps -q api)" = "$repro_api_id"
+test "$(repro_docker inspect -f '{{.State.StartedAt}}' "$repro_api_id")" = "$repro_api_started"
+```
+
+Compare os resultados com [Monitoramento e documentação HTTP](#monitoramento-e-documentação-http). O liveness deve responder `200` nas três verificações. A prontidão deve passar de `200` para `503` e voltar a `200`. Se a recuperação ainda estiver em andamento na primeira sondagem, repita `repro_health` após o PostgreSQL ficar saudável.
+
+### 4. Executar os testes e limpar os recursos
+
+A suíte completa inclui os testes de integração com PostgreSQL próprio e `alembic check`. Guarde os totais de testes e a cobertura de linhas e branches.
+
+```bash
+export COVERAGE_FILE="$repro_dir/.coverage"
+uv run --locked task test-unit
+uv run --locked task test
+uv run --locked coverage json -o "$repro_dir/coverage.json"
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked typos .
+git diff --exit-code
+git status --short
+```
+
+Ao terminar ou após uma falha, limpe o projeto descartável. Confira que as listagens retornam vazias e que a suíte terminou sem falhas de limpeza do seu projeto de integração. Guarde o SHA, os resultados e o relatório de cobertura antes de remover o diretório temporário.
+
+```bash
+repro_compose down --volumes --rmi local
+repro_docker ps -a --filter "label=com.docker.compose.project=$repro_project"
+repro_docker network ls --filter "label=com.docker.compose.project=$repro_project"
+repro_docker volume ls --filter "label=com.docker.compose.project=$repro_project"
+repro_docker image ls --filter "reference=$repro_project-api"
+```
 
 ## Executar a API localmente
 

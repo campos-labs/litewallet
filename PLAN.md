@@ -1,10 +1,10 @@
 # LiteWallet v1.0 — Retomada
 
-**3.1 · Etapa 7/8 · GitHub Actions e check obrigatório** — `feat/3-identidade-e-tenant`
-A implementação e a validação local da CI da Etapa 7 estão concluídas. O aceite operacional depende das execuções no GitHub e da ativação do check no ruleset da `main`.
+**3.1 · Etapa 8/8 · README e reprodução em clone limpo** — `feat/3-identidade-e-tenant`
+O roteiro de reprodução está no README. A reprodução aguarda o commit manual da documentação. O aceite operacional da Etapa 7 continua pendente.
 
-- [x] Aprovar o planejamento e implementar o workflow, o vocabulário do Typos e a verificação real do Alembic.
-- [x] Validar localmente o workflow, a instalação travada, a qualidade, a suíte completa e a cobertura.
+- [x] Aprovar o planejamento, atualizar o README e conferir o `.env.example`.
+- [ ] Registrar o SHA do commit da documentação e as evidências de reprodução em clone limpo.
 - [ ] Registrar as execuções no GitHub e o aceite administrativo conforme a sequência da Etapa 7.
 
 ## 3.1 — Etapas da base modular
@@ -90,6 +90,14 @@ O [workflow CI](.github/workflows/ci.yml) executa um job em `ubuntu-24.04`, com 
 - [ ] Registrar um PR com check aprovado, uma falha controlada e o cancelamento de uma execução obsoleta. Repetir a integração no runner para verificar os testes sensíveis a tempo.
 - [ ] Registrar a execução aprovada de `merge_group`, integrar o workflow na `main` pelo fluxo vigente e registrar a execução aprovada do push resultante. A validação acompanha o fluxo normal da Issue #3.
 - [ ] O responsável confirma o contexto e a origem do check emitido, torna-o obrigatório no ruleset da `main` e registra a evidência de que um PR com check falho ou ausente fica bloqueado.
+
+### Etapa 8 — Documentação e aceite pendente
+
+- [x] Adicionar o roteiro de clone limpo, instalação travada, PostgreSQL isolado, papéis, Alembic, saúde da API, testes e limpeza. Conferir o `.env.example` com os perfis da aplicação e as variáveis do Compose. O exemplo permanece válido.
+- [x] Validar a sintaxe dos 23 blocos shell do README, os links do roteiro, as chaves do exemplo e do Compose, Ruff, formatação, Typos e `git diff --check`.
+- [ ] Reproduzir o commit da documentação em clone limpo e registrar o SHA.
+- [ ] Registrar instalação, logins e grants, histórico vazio do Alembic, recuperação da API, testes, cobertura e qualidade no clone.
+- [ ] Verificar a remoção dos recursos descartáveis e a preservação dos recursos preexistentes.
 
 ## Mapa da v1.0
 
