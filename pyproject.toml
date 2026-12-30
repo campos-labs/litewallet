@@ -10,13 +10,22 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
+    "fastapi>=0.169.1",
+    "loguru>=0.8.0",
     "psycopg[binary]>=3.3.10",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.5",
     "sqlalchemy[asyncio]>=2.1.10",
+    "uvicorn>=0.58.0",
 ]
 
 [dependency-groups]
 dev = [
+    "asgi-lifespan>=2.1.0",
+    "httpx>=0.29.0",
     "pytest>=9.1.1",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.16.2",
     "taskipy>=1.14.1",
@@ -25,7 +34,6 @@ dev = [
 
 [tool.ruff]
 line-length = 79
-extend-exclude = ['migrations']
 
 [tool.ruff.lint]
 preview = true
@@ -37,12 +45,17 @@ quote-style = 'single'
 
 [tool.pytest.ini_options]
 pythonpath = "."
-addopts = '-p no:warnings'
+testpaths = ['tests']
+addopts = '--strict-markers'
+markers = ['integration: requires disposable PostgreSQL started by Docker Compose']
+asyncio_mode = 'strict'
+asyncio_default_fixture_loop_scope = 'function'
+asyncio_default_test_loop_scope = 'function'
 
 [tool.taskipy.tasks]
+dev = 'APP_ENV=development uvicorn litewallet.main:create_server_app --factory --lifespan on --host 127.0.0.1 --port 8000 --reload --reload-dir litewallet --no-access-log --no-proxy-headers --no-server-header --log-config uvicorn-log.json --timeout-graceful-shutdown 15'
 lint = 'ruff check'
 pre_format = 'ruff check --fix'
 format = 'ruff format'
-pre_test = 'task lint'
-test = 'pytest -s -x --cov=litewallet -vv'
-post_test = 'coverage html'
+test-unit = 'pytest -q tests/unit'
+test = 'pytest --cov=litewallet --cov-branch --cov-report=term-missing'

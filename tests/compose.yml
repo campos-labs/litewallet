@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: ${LITEWALLET_TEST_ADMIN_DB:?Missing test database}
+      POSTGRES_USER: litewallet_bootstrap
+      POSTGRES_PASSWORD: ${LITEWALLET_TEST_BOOTSTRAP_PASSWORD:?Missing test password}
+    ports:
+      - target: 5432
+        host_ip: 127.0.0.1
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 1s
+      timeout: 2s
+      retries: 20

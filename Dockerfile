@@ -23,10 +23,12 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-install-project
 
-# Copia o código-fonte da aplicação
-COPY . .
+# Copia o código da aplicação e a configuração do servidor
+COPY litewallet/ ./litewallet/
+COPY migrations/ ./migrations/
+COPY README.md uvicorn-log.json alembic.ini ./
 
-# Instala o projeto e sincroniza as dependências
+# Confere as dependências do projeto virtual
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-editable
 
@@ -45,8 +47,8 @@ RUN groupadd --gid 10001 appgroup \
 # Define o usuário de execução
 USER appuser
 
-# Porta prevista para a API FastAPI
+# Porta da API FastAPI
 EXPOSE 8000
 
-# Ponto de entrada provisório do bootstrap
-CMD ["python", "main.py"]
+# Servidor ASGI com configurações fornecidas em runtime
+CMD ["uvicorn", "litewallet.main:create_server_app", "--factory", "--lifespan", "on", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--no-server-header", "--log-config", "uvicorn-log.json", "--timeout-graceful-shutdown", "15"]

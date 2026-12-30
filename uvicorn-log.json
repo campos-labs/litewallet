@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "disable_existing_loggers": false,
+  "handlers": {
+    "server": {
+      "class": "litewallet.api.server_logging.ServerHandler",
+      "stream": "ext://sys.stderr"
+    },
+    "discard": {"class": "logging.NullHandler"}
+  },
+  "loggers": {
+    "uvicorn": {"handlers": ["server"], "level": "INFO", "propagate": false},
+    "uvicorn.error": {"handlers": [], "level": "INFO", "propagate": true},
+    "uvicorn.asgi": {"handlers": [], "level": "INFO", "propagate": true},
+    "uvicorn.access": {"handlers": ["discard"], "propagate": false},
+    "sqlalchemy.engine": {"handlers": ["discard"], "propagate": false},
+    "sqlalchemy.pool": {"handlers": ["discard"], "propagate": false},
+    "psycopg": {"handlers": ["discard"], "propagate": false}
+  }
+}

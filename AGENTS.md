@@ -9,6 +9,7 @@ Monólito modular em `litewallet/` com `main.py`, `api/`, `core/`, `db/` e domí
 4. Implemente apenas a etapa aprovada. Exija aprovação explícita para novas dependências.
 5. Valide testes afetados, lint e formato. Corrija só o escopo. Marque itens validados no plano e atualize a retomada sem perder decisões.
 6. Resuma em até cinco tópicos por padrão. Inclua mudanças, validações, erros relevantes e pendências, sem logs integrais ou código do diff.
+7. Commits e pushes são exclusivos do usuário. Não execute `git commit` nem `git push`. Ao sugerir um commit, apresente os comandos de staging explícito, validação e commit para execução manual pelo usuário.
 
 Sob demanda — `pyproject.toml` para ferramentas, `uv.lock` para versões, `DESIGN.md` para arquitetura e `docs/conventions.md` para erros e logs, se existir.
 
