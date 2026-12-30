@@ -1,10 +1,10 @@
 # LiteWallet v1.0 — Retomada
 
 **3.1 · Etapa 8/8 · README e reprodução em clone limpo** — `feat/3-identidade-e-tenant`
-O roteiro de reprodução está no README. A reprodução aguarda o commit manual da documentação. O aceite operacional da Etapa 7 continua pendente.
+A Etapa 8 está concluída. O roteiro do README foi validado em clone limpo do commit `1a7bb903a571c2b9adc9d6d67afa4c0d61af3b5c`. A atividade 3.1 aguarda o aceite operacional da Etapa 7.
 
 - [x] Aprovar o planejamento, atualizar o README e conferir o `.env.example`.
-- [ ] Registrar o SHA do commit da documentação e as evidências de reprodução em clone limpo.
+- [x] Registrar o SHA do commit da documentação e as evidências de reprodução em clone limpo.
 - [ ] Registrar as execuções no GitHub e o aceite administrativo conforme a sequência da Etapa 7.
 
 ## 3.1 — Etapas da base modular
@@ -16,7 +16,7 @@ O roteiro de reprodução está no README. A reprodução aguarda o commit manua
 - [x] 5. Alembic, metadados, papel de migração e `upgrade head`
 - [x] 6. Fixtures isoladas e teste de integração API/banco
 - [ ] 7. GitHub Actions e check obrigatório após validação
-- [ ] 8. README e reprodução em clone limpo
+- [x] 8. README e reprodução em clone limpo · `1a7bb90`
 
 Ao avançar, preserve as decisões aprovadas na seção da atividade. Marque 3.1 somente após as oito etapas.
 
@@ -91,13 +91,15 @@ O [workflow CI](.github/workflows/ci.yml) executa um job em `ubuntu-24.04`, com 
 - [ ] Registrar a execução aprovada de `merge_group`, integrar o workflow na `main` pelo fluxo vigente e registrar a execução aprovada do push resultante. A validação acompanha o fluxo normal da Issue #3.
 - [ ] O responsável confirma o contexto e a origem do check emitido, torna-o obrigatório no ruleset da `main` e registra a evidência de que um PR com check falho ou ausente fica bloqueado.
 
-### Etapa 8 — Documentação e aceite pendente
+### Etapa 8 — Documentação e aceite
 
 - [x] Adicionar o roteiro de clone limpo, instalação travada, PostgreSQL isolado, papéis, Alembic, saúde da API, testes e limpeza. Conferir o `.env.example` com os perfis da aplicação e as variáveis do Compose. O exemplo permanece válido.
 - [x] Validar a sintaxe dos 23 blocos shell do README, os links do roteiro, as chaves do exemplo e do Compose, Ruff, formatação, Typos e `git diff --check`.
-- [ ] Reproduzir o commit da documentação em clone limpo e registrar o SHA.
-- [ ] Registrar instalação, logins e grants, histórico vazio do Alembic, recuperação da API, testes, cobertura e qualidade no clone.
-- [ ] Verificar a remoção dos recursos descartáveis e a preservação dos recursos preexistentes.
+- [x] Reproduzir o commit `1a7bb903a571c2b9adc9d6d67afa4c0d61af3b5c` em clone local limpo. Instalar 43 pacotes em ambiente virtual novo com Python 3.14.11 e uv 0.14.0. Aprovar `uv lock --check`, `uv sync --locked` e `uv pip check`, com árvore limpa ao final.
+- [x] Provisionar PostgreSQL 17.12 em projeto Compose exclusivo com credenciais fictícias e portas livres em loopback. Validar os logins TCP da API e do migrator e os privilégios efetivos da API (`CONNECT` e `USAGE`). Executar duas vezes `alembic upgrade head`. A tabela de versão permaneceu vazia, sob propriedade do migrator e sem acesso para a API. `current`, `heads` e `history` retornaram sem revisões.
+- [x] Iniciar a API pelo Compose. Liveness em `200` nas três sondagens e readiness em `200 → 503 → 200` após parar e retomar o PostgreSQL, com o mesmo ID e horário de início do contêiner da API.
+- [x] Aprovar 58 testes unitários, 11 de integração em execução separada e os 69 da suíte completa, incluindo a conexão assíncrona e o `alembic check` real. O JSON de cobertura registrou 90,41% das linhas (669/740) e 78,06% dos branches (153/196). Ruff, formatação, Typos, `git diff --exit-code` e `git status --short` conferidos.
+- [x] Remover contêineres, rede, volume, imagem local da API, clone, ambiente virtual e arquivos auxiliares. O inventário Docker antes e depois permaneceu idêntico, com as nove imagens e três redes preexistentes preservadas e sem contêineres ou volumes remanescentes.
 
 ## Mapa da v1.0
 
