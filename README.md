@@ -346,7 +346,30 @@ A integração requer Docker no socket local `/var/run/docker.sock`, Docker Comp
 
 Os papéis são compartilhados na execução, e cada teste recebe sua própria base com schema `litewallet`. As conexões HTTP, as sessões e os pools são encerrados antes da remoção das bases. As revisões sintéticas do Alembic são geradas em diretórios temporários. O teardown remove o projeto de teste. Se Docker, Compose ou a preparação do banco falharem, o pytest sinaliza falha de setup da integração. Confira o daemon local, o plugin Compose e a disponibilidade da imagem.
 
-Após `uv run task test`, execute `uv run coverage html` para gerar `htmlcov/index.html` ou `uv run coverage xml` para gerar `coverage.xml`. A cobertura serve como referência para a CI da próxima etapa.
+Após `uv run task test`, execute `uv run coverage html` para gerar `htmlcov/index.html` ou `uv run coverage xml` para gerar `coverage.xml`.
+
+### Integração contínua
+
+O workflow [CI](.github/workflows/ci.yml) executa o job **Validações do LiteWallet** em PRs para a `main`, nos grupos da fila de merge e em pushes na `main`. Ele verifica lockfile, dependências instaladas, lint, formatação, ortografia e a suíte completa. A integração inclui `alembic upgrade head` e `alembic check` com as migrations e os metadados do repositório.
+
+Com o Python de [`.python-version`](.python-version) e uv 0.14.0, execute na raiz:
+
+```sh
+export UV_NO_ENV_FILE=1
+uv --version
+uv lock --check
+uv sync --locked
+.venv/bin/python --version
+uv pip check --python .venv/bin/python
+uv run --locked task lint
+uv run --locked ruff format --check .
+uv run --locked typos .
+uv run --locked task test
+```
+
+O [`typos.toml`](typos.toml) lista palavras válidas em português que o Typos sinaliza. Corrija erros reais e acrescente apenas termos válidos após revisão. O resumo de cada execução bem-sucedida em **Actions → CI** mostra os totais e percentuais de linhas e branches do pacote `litewallet`, sem percentual mínimo obrigatório.
+
+A ativação de **Validações do LiteWallet** como check obrigatório está pendente. Após verificar execuções bem-sucedidas em PR, na fila de merge e no push na `main`, o responsável adiciona o contexto emitido pelo GitHub Actions ao ruleset existente da `main` e verifica o bloqueio de PRs com check falho ou ausente. O [plano](PLAN.md) registra a sequência e as evidências.
 
 ### Executar no SBX
 

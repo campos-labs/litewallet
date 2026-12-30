@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validations:
+    name: Validações do LiteWallet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      LITEWALLET_UV_VERSION: '0.14.0'
+      UV_NO_ENV_FILE: '1'
+      UV_PYTHON_DOWNLOADS: never
+
+    steps:
+      - name: Obter o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configurar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Configurar uv e cache de dependências
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.LITEWALLET_UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: |
+            uv.lock
+            .python-version
+          cache-python: false
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Verificar versão do uv
+        run: |
+          uv --version
+          test "$(uv --version | cut -d ' ' -f 2)" = "$LITEWALLET_UV_VERSION"
+
+      - name: Verificar lockfile
+        run: uv lock --check
+
+      - name: Instalar dependências travadas
+        run: uv sync --locked
+
+      - name: Verificar Python e compatibilidade das dependências
+        run: |
+          .venv/bin/python --version
+          test "$(.venv/bin/python --version)" = "Python $(cat .python-version)"
+          uv pip check --python .venv/bin/python
+
+      - name: Ruff lint
+        run: uv run --locked task lint
+
+      - name: Ruff format
+        run: uv run --locked ruff format --check .
+
+      - name: Typos
+        run: uv run --locked typos .
+
+      - name: Testes unitários, integração e migrations
+        timeout-minutes: 8
+        run: uv run --locked task test
+
+      - name: Resumir cobertura de linhas e branches
+        run: |
+          uv run --locked coverage json -o "$RUNNER_TEMP/litewallet-coverage.json"
+          .venv/bin/python - "$RUNNER_TEMP/litewallet-coverage.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          totals = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["totals"]
+          print("## Cobertura de `litewallet`\n")
+          print("| Métrica | Cobertas | Total | Cobertura |")
+          print("| --- | ---: | ---: | ---: |")
+          print(
+              f"| Linhas | {totals['covered_lines']} | {totals['num_statements']} | "
+              f"{totals['percent_statements_covered']:.2f}% |"
+          )
+          print(
+              f"| Branches | {totals['covered_branches']} | {totals['num_branches']} | "
+              f"{totals['percent_branches_covered']:.2f}% |"
+          )
+          PY

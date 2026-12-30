@@ -116,6 +116,9 @@ def test_repository_migrations_apply_and_match_current_heads(
         assert result.returncode == 0, result.stderr
         assert applied_revisions(database) == set(history.get_heads())
 
+    result = alembic(database, tmp_path, '-c', str(config), 'check')
+    assert result.returncode == 0, result.stdout + result.stderr
+
 
 def test_empty_history_is_repeatable_with_separate_owners_and_grants(
     database: Database, tmp_path: Path, versions: Path

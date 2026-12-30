@@ -1,9 +1,11 @@
 # LiteWallet v1.0 — Retomada
 
 **3.1 · Etapa 7/8 · GitHub Actions e check obrigatório** — `feat/3-identidade-e-tenant`
-A Etapa 6 foi implementada e validada. A Etapa 7 está pendente de planejamento.
+A implementação e a validação local da CI da Etapa 7 estão concluídas. O aceite operacional depende das execuções no GitHub e da ativação do check no ruleset da `main`.
 
-- [ ] Planejar a Etapa 7 antes de editar.
+- [x] Aprovar o planejamento e implementar o workflow, o vocabulário do Typos e a verificação real do Alembic.
+- [x] Validar localmente o workflow, a instalação travada, a qualidade, a suíte completa e a cobertura.
+- [ ] Registrar as execuções no GitHub e o aceite administrativo conforme a sequência da Etapa 7.
 
 ## 3.1 — Etapas da base modular
 
@@ -67,6 +69,27 @@ A suíte rápida aprovou 58 testes em 7,01 s com Docker fora do `PATH`. A integr
 Cobertura de `litewallet` de 90,41% das linhas (669/740) e 78,06% dos branches (153/196). Os módulos com menor cobertura combinada foram `main.py` (75,34%), `api/server_logging.py` (79,59%) e `db/health.py` (82,61%). Relatórios HTML e XML foram gerados no ambiente temporário.
 
 A falta do Docker e uma falha de autenticação provocada após a subida do PostgreSQL produziram falhas explícitas de setup, sem expor credenciais. As bases foram removidas e a verificação final confirmou a limpeza dos recursos do Compose de testes. A configuração do Uvicorn passou a descartar registros de `uvicorn.access` com `NullHandler`, cobrindo o caminho que podia escrever dados brutos no handler de contingência. Ruff, formatação, Typos em relação a `ca96dfa`, lockfile e diff foram validados.
+
+### Etapa 7 — Decisões aprovadas, implementação e aceite pendente
+
+1. Usar `[default.extend-words]` em [`typos.toml`](typos.toml) para palavras válidas em português revisadas individualmente. Novos apontamentos continuam bloqueando o check.
+2. Ativar o check **Validações do LiteWallet** no ruleset existente depois de comprovar os três eventos no GitHub. O responsável mantém as regras vigentes da fila de merge e verifica o bloqueio com check falho ou ausente.
+
+O [workflow CI](.github/workflows/ci.yml) executa um job em `ubuntu-24.04`, com Python de `.python-version`, uv 0.14.0, permissões de leitura e Actions fixadas por SHA completo. O cache do uv é gravado apenas em pushes na `main`. A suíte completa reutiliza o Compose da Etapa 6, e o teste das migrations do repositório executa `alembic check` como migrator na mesma base descartável após o upgrade. O resumo do job apresenta linhas e branches separadamente, sem percentual mínimo.
+
+**Validação local**
+
+- [x] Conferir os SHAs nas tags oficiais, a estrutura YAML e a sintaxe Bash das etapas. Validar Python 3.14.11, uv 0.14.0, lockfile, instalação travada, compatibilidade dos 43 pacotes instalados, Ruff, formatação e `git diff --check`.
+- [x] Executar Typos com sucesso e confirmar que um erro deliberado em arquivo descartável externo retorna código 2.
+- [x] Aprovar os 5 testes de migrations, incluindo o `alembic check` real, e os 69 testes da suíte completa. Confirmar a falha explícita sem Docker no `PATH` e a remoção dos contêineres, redes e volumes de teste.
+- [x] Validar o resumo gerado a partir do JSON de cobertura e os relatórios HTML e XML. Cobertura de 90,41% das linhas (669/740) e 78,06% dos branches (153/196).
+
+**Aceite operacional**
+
+- [ ] O responsável realiza commit e push após revisão técnica e validação local.
+- [ ] Registrar um PR com check aprovado, uma falha controlada e o cancelamento de uma execução obsoleta. Repetir a integração no runner para verificar os testes sensíveis a tempo.
+- [ ] Registrar a execução aprovada de `merge_group`, integrar o workflow na `main` pelo fluxo vigente e registrar a execução aprovada do push resultante. A validação acompanha o fluxo normal da Issue #3.
+- [ ] O responsável confirma o contexto e a origem do check emitido, torna-o obrigatório no ruleset da `main` e registra a evidência de que um PR com check falho ou ausente fica bloqueado.
 
 ## Mapa da v1.0
 
